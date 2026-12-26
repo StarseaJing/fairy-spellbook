@@ -9,6 +9,7 @@ import cn.blockforge.generated.fairyspellbook.config.FairyConfig;
 import cn.blockforge.generated.fairyspellbook.data.FairyAlliance;
 import cn.blockforge.generated.fairyspellbook.data.FairyBoxData;
 import cn.blockforge.generated.fairyspellbook.data.FairyHelper;
+import cn.blockforge.generated.fairyspellbook.data.FairyAdvancements;
 import cn.blockforge.generated.fairyspellbook.data.FairyState;
 import cn.blockforge.generated.fairyspellbook.event.FairyBehaviour;
 import cn.blockforge.generated.fairyspellbook.event.FairyEvents;
@@ -82,6 +83,7 @@ public class TamableFairyEntity extends TamableAnimal implements RangedAttackMob
    private static final String STATE_TAG = "FairyState";
    /** 被雷电劈中增加最大生命上限的次数：每劈一次 +20，最多累计两次。 */
    private static final String LIGHTNING_STRIKES_TAG = "LightningStrikes";
+   private static final String NEXT_LIGHTNING_BONUS_TICK_TAG = "NextLightningBonusTick";
    /** 仇恨记忆保留多少 tick（200 tick = 10 秒）：敌人隐身/被法术抹掉目标后在这段时间内找回来。 */
    private static final long AGGRO_MEMORY_TICKS = 200L;
    /** 目标超过这个距离（格）就算真的跟丢，不再保留仇恨。 */
@@ -89,8 +91,7 @@ public class TamableFairyEntity extends TamableAnimal implements RangedAttackMob
    private static final int MAX_LIGHTNING_STRIKES = 2;
    private static final double BASE_MAX_HEALTH = 20.0;
    private static final double LIGHTNING_HEALTH_BONUS = 20.0;
-   /** 同一次落雷可能会对同一实体触发多次 thunderHit，短时间内只算一次。 */
-   private static final int LIGHTNING_STRIKE_COOLDOWN_TICKS = 10;
+   private static final int LIGHTNING_STRIKE_COOLDOWN_TICKS = 60;
    private static final EntityDataAccessor<Integer> DATA_FAIRY_TYPE = SynchedEntityData.defineId(TamableFairyEntity.class, EntityDataSerializers.INT);
    private static final EntityDataAccessor<Boolean> DATA_BABY_ID = SynchedEntityData.defineId(TamableFairyEntity.class, EntityDataSerializers.BOOLEAN);
    private static final EntityDataAccessor<Byte> DATA_BEHAVIOUR = SynchedEntityData.defineId(TamableFairyEntity.class, EntityDataSerializers.BYTE);
@@ -102,8 +103,7 @@ public class TamableFairyEntity extends TamableAnimal implements RangedAttackMob
    private int summonedTicksLeft;
    /** 被雷电劈中提升过最大生命上限的次数（0～2，存盘）。 */
    private int lightningStrikes;
-   /** 上一次被雷劈时的 tickCount（不存盘），用来避免同一次落雷重复生效。 */
-   private int lastLightningStrikeTick = -1000;
+   private long nextLightningBonusTick;
    /** 待机时随机转头/转身的目标角度和下一次换目标的时间（只在服务端用，不存盘）。 */
    private float idleLookTargetYaw;
    private float idleLookTargetPitch;
@@ -447,6 +447,7 @@ public class TamableFairyEntity extends TamableAnimal implements RangedAttackMob
          state.setStance(0, 0L);
          this.setPersistenceRequired();
          serverLevel.sendParticles(ParticleTypes.HEART, this.getX(), this.getY() + 0.7, this.getZ(), 8, 0.4, 0.4, 0.4, 0.02);
+         FairyAdvancements.award(player, FairyAdvancements.FAIRY_CONTRACT);
          player.displayClientMessage(Component.translatable("message.fairy_spellbook.tamed").withStyle(ChatFormatting.LIGHT_PURPLE), true);
       }
    }
@@ -590,6 +591,10 @@ public class TamableFairyEntity extends TamableAnimal implements RangedAttackMob
     */
    @Override
    public void setTarget(@Nullable LivingEntity target) {
+      if (target != null && !FairyHelper.isAttackableTarget(target)) {
+         return;
+      }
+
       if (target != null && target != this && isDecoyTarget(target)) {
          return;
       }
@@ -619,7 +624,7 @@ public class TamableFairyEntity extends TamableAnimal implements RangedAttackMob
 
    private boolean shouldKeepTargetOnExternalClear(LivingEntity current) {
       return current != this
-         && FairyHelper.isCombatAlive(current)
+         && FairyHelper.isAttackableTarget(current)
          && !FairyHelper.isAlly(this, current)
          && (double)this.distanceTo(current) <= AGGRO_LEASH_DISTANCE;
    }
@@ -656,7 +661,7 @@ public class TamableFairyEntity extends TamableAnimal implements RangedAttackMob
       }
 
       if (isDecoyTarget(living)
-         || !FairyHelper.isCombatAlive(living)
+         || !FairyHelper.isAttackableTarget(living)
          || living == this
          || FairyHelper.isAlly(this, living)
          || (double)this.distanceTo(living) > AGGRO_LEASH_DISTANCE) {
@@ -702,11 +707,12 @@ public class TamableFairyEntity extends TamableAnimal implements RangedAttackMob
          return;
       }
 
-      if (this.tickCount - this.lastLightningStrikeTick < LIGHTNING_STRIKE_COOLDOWN_TICKS) {
+      long now = level.getGameTime();
+      if (now < this.nextLightningBonusTick) {
          return;
       }
 
-      this.lastLightningStrikeTick = this.tickCount;
+      this.nextLightningBonusTick = now + LIGHTNING_STRIKE_COOLDOWN_TICKS;
       this.lightningStrikes++;
       AttributeInstance maxHealth = this.getAttribute(Attributes.MAX_HEALTH);
       if (maxHealth != null) {
@@ -912,7 +918,8 @@ public class TamableFairyEntity extends TamableAnimal implements RangedAttackMob
       compound.putInt("FairyType", this.getFairyTypeOrdinal());
       compound.putBoolean("IsFairyBaby", this.isBaby());
       if (this.isSummonedFairy()) compound.putInt("SummonedTicksLeft", this.summonedTicksLeft);
-      compound.putInt("LightningStrikes", this.lightningStrikes);
+      compound.putInt(LIGHTNING_STRIKES_TAG, this.lightningStrikes);
+      compound.putLong(NEXT_LIGHTNING_BONUS_TICK_TAG, this.nextLightningBonusTick);
       compound.put("FairyState", this.fairyState.saveToTag());
    }
 
@@ -932,7 +939,8 @@ public class TamableFairyEntity extends TamableAnimal implements RangedAttackMob
             : FairyFeastSpell.DURATION_TICKS;
       }
 
-      this.lightningStrikes = Math.max(0, Math.min(MAX_LIGHTNING_STRIKES, compound.getInt("LightningStrikes")));
+      this.lightningStrikes = Math.max(0, Math.min(MAX_LIGHTNING_STRIKES, compound.getInt(LIGHTNING_STRIKES_TAG)));
+      this.nextLightningBonusTick = compound.getLong(NEXT_LIGHTNING_BONUS_TICK_TAG);
       // 按雷击次数重算基础生命上限，避免重复叠加加成。
       AttributeInstance maxHealth = this.getAttribute(Attributes.MAX_HEALTH);
       if (maxHealth != null) {
@@ -944,6 +952,10 @@ public class TamableFairyEntity extends TamableAnimal implements RangedAttackMob
       }
 
       this.setBehaviour(this.fairyState.getBehaviour());
+      if (this.isFairyWandering() && !this.fairyState.hasWanderCenter()) {
+         // 结构模板载入时，原版已把实体位置转换成新世界中的落点。
+         this.fairyState.setWanderCenter(this.getX(), this.getY(), this.getZ());
+      }
       this.setPersistenceRequired();
    }
 

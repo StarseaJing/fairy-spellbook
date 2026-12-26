@@ -1,0 +1,6 @@
+{
+  "parent": "minecraft:item/generated",
+  "textures": {
+    "layer0": "fairy_spellbook:item/arcane_candy"
+  }
+}

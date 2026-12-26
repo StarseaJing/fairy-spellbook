@@ -101,4 +101,8 @@ public final class FairyHelper {
    public static boolean isCombatAlive(@Nullable LivingEntity entity) {
       return CombatHealth.isAlive(entity);
    }
+
+   public static boolean isAttackableTarget(@Nullable LivingEntity entity) {
+      return isCombatAlive(entity) && !entity.isSpectator() && !(entity instanceof Player player && player.isCreative());
+   }
 }

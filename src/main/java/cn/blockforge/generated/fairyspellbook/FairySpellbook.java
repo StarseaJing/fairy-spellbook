@@ -11,6 +11,7 @@ import cn.blockforge.generated.fairyspellbook.entity.SummonedFairyEntity;
 import cn.blockforge.generated.fairyspellbook.entity.TamableFairyEntity;
 import cn.blockforge.generated.fairyspellbook.item.FairyBoxItem;
 import cn.blockforge.generated.fairyspellbook.item.FairyDismissBookItem;
+import cn.blockforge.generated.fairyspellbook.item.ArcaneCandyItem;
 import cn.blockforge.generated.fairyspellbook.menu.FairySpellMenu;
 import cn.blockforge.generated.fairyspellbook.network.ModNetwork;
 import cn.blockforge.generated.fairyspellbook.spell.FairyBlessingSpell;
@@ -90,6 +91,10 @@ public final class FairySpellbook {
    public static final RegistryObject<Item> CIRNO_SPAWN_EGG = ITEMS.register(
       "cirno_spawn_egg", () -> new ForgeSpawnEggItem(FairySpellbook.CIRNO, 0xFFFFFF, 0xFFFFFF, new Item.Properties())
    );
+   public static final RegistryObject<Item> ARCANE_CANDY = ITEMS.register("arcane_candy", ArcaneCandyItem::new);
+   public static final RegistryObject<Item> ICE_FAIRY_ADVANCEMENT_ICON = ITEMS.register(
+      "ice_fairy_advancement_icon", () -> new Item(new Item.Properties())
+   );
    public static final DeferredRegister<AbstractSpell> SPELLS = DeferredRegister.create(SpellRegistry.SPELL_REGISTRY_KEY, MOD_ID);
    public static final RegistryObject<AbstractSpell> FAIRY_FEAST_SPELL = SPELLS.register("fairy_feast", FairyFeastSpell::new);
    public static final RegistryObject<AbstractSpell> FAIRY_BLESSING_SPELL = SPELLS.register("fairy_blessing", FairyBlessingSpell::new);
@@ -102,11 +107,12 @@ public final class FairySpellbook {
       "fairy_spellbook",
       () -> CreativeModeTab.builder()
          .title(Component.translatable("itemGroup.fairy_spellbook"))
-         .icon(() -> new ItemStack(FAIRY_BOX.get()))
+         .icon(() -> new ItemStack(CIRNO_SPAWN_EGG.get()))
          .displayItems((parameters, output) -> {
             output.accept(FAIRY_BOX.get());
             output.accept(FAIRY_DISMISS_BOOK.get());
             output.accept(CIRNO_SPAWN_EGG.get());
+            output.accept(ARCANE_CANDY.get());
             SPELLS.getEntries().stream()
                .map(RegistryObject::get)
                .sorted(Comparator.comparing(spell -> spell.getSchoolType().getId()))

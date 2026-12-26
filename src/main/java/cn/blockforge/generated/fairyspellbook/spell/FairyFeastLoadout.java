@@ -3,7 +3,7 @@ package cn.blockforge.generated.fairyspellbook.spell;
 import cn.blockforge.generated.fairyspellbook.FairySpellbook;
 import cn.blockforge.generated.fairyspellbook.config.FairyConfig;
 import cn.blockforge.generated.fairyspellbook.data.FairyState;
-import cn.blockforge.generated.fairyspellbook.entity.TamableFairyEntity;
+import cn.blockforge.generated.fairyspellbook.entity.SummonedFairyEntity;
 import com.github.tartaricacid.touhoulittlemaid.entity.monster.FairyType;
 import io.redspace.ironsspellbooks.api.registry.SpellRegistry;
 import io.redspace.ironsspellbooks.api.spells.AbstractSpell;
@@ -40,8 +40,8 @@ public final class FairyFeastLoadout {
 
    /** 围绕实际施法者生成，驯服关系始终指向玩家。 */
    @Nullable
-   static TamableFairyEntity summonFairy(ServerLevel level, LivingEntity caster, UUID ownerId, int index, int total) {
-      TamableFairyEntity fairy = FairySpellbook.SUMMONED_FAIRY.get().create(level);
+   static SummonedFairyEntity summonFairy(ServerLevel level, LivingEntity caster, UUID ownerId, int index, int total, int spellLevel) {
+      SummonedFairyEntity fairy = FairySpellbook.SUMMONED_FAIRY.get().create(level);
       if (fairy == null) {
          return null;
       }
@@ -75,7 +75,7 @@ public final class FairyFeastLoadout {
 
       rollSpellLoadout(state, random);
 
-      fairy.setHealth(fairy.getMaxHealth());
+      fairy.initializeFeastHealth(spellLevel);
       fairy.setNoGravity(true);
       fairy.setPersistenceRequired();
       fairy.setRemainingSummonTicks(FairyFeastSpell.DURATION_TICKS);

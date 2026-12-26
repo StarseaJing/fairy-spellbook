@@ -37,6 +37,7 @@ import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.phys.Vec3;
 
 /**
  * 琪露诺：有别于女仆妖精的中立妖精。
@@ -150,6 +151,21 @@ public class CirnoEntity extends TamableFairyEntity {
       if (this.level() instanceof ServerLevel level) {
          CirnoVoicePacket.send(level, this, FairySpellbook.CIRNO_PERFECT_FREEZE_VOICE.get(), this.getSoundVolume());
       }
+   }
+
+   public boolean isChantingPerfectFreeze() {
+      FairyState.ContinuousCastSession cast = this.getFairyState().getContinuousCast();
+      return cast != null && cast.getSpellData().getSpell() instanceof PerfectFreezeSpell;
+   }
+
+   @Override
+   public void travel(Vec3 movement) {
+      if (!this.level().isClientSide && this.isChantingPerfectFreeze()) {
+         this.getNavigation().stop();
+         this.setDeltaMovement(Vec3.ZERO);
+         return;
+      }
+      super.travel(movement);
    }
 
    @Nullable

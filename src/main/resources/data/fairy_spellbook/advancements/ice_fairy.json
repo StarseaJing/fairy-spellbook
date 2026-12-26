@@ -1,0 +1,15 @@
+{
+  "parent": "minecraft:adventure/root",
+  "display": {
+    "icon": {"item": "fairy_spellbook:ice_fairy_advancement_icon"},
+    "title": {"translate": "advancement.fairy_spellbook.ice_fairy.title"},
+    "description": {"translate": "advancement.fairy_spellbook.ice_fairy.description"},
+    "frame": "challenge"
+  },
+  "criteria": {
+    "defeated_cirno": {
+      "trigger": "minecraft:player_killed_entity",
+      "conditions": {"entity": {"type": "fairy_spellbook:cirno"}}
+    }
+  }
+}

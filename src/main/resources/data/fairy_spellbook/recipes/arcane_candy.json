@@ -1,0 +1,14 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "category": "misc",
+  "ingredients": [
+    {"item": "irons_spellbooks:arcane_essence"},
+    {"item": "minecraft:sugar"},
+    [
+      {"item": "minecraft:honey_bottle"},
+      {"item": "minecraft:sweet_berries"},
+      {"item": "minecraft:glow_berries"}
+    ]
+  ],
+  "result": {"item": "fairy_spellbook:arcane_candy", "count": 2}
+}

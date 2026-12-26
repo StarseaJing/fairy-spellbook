@@ -1,0 +1,12 @@
+{
+  "parent": "minecraft:husbandry/root",
+  "display": {
+    "icon": {"item": "touhou_little_maid:fairy_spawn_egg"},
+    "title": {"translate": "advancement.fairy_spellbook.fairy_contract.title"},
+    "description": {"translate": "advancement.fairy_spellbook.fairy_contract.description"},
+    "frame": "goal"
+  },
+  "criteria": {
+    "completed": {"trigger": "minecraft:impossible"}
+  }
+}

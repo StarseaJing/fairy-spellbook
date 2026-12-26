@@ -170,12 +170,13 @@ public final class FairyBehaviour {
                } else {
                   LivingEntity target = fairy.getTarget();
                   if (target != null
-                     && (!FairyHelper.isCombatAlive(target) || target == fairy || FairyHelper.isAlly(fairy, target) || (double)fairy.distanceTo(target) > 48.0)) {
+                     && (!FairyHelper.isAttackableTarget(target) || target == fairy || FairyHelper.isAlly(fairy, target) || (double)fairy.distanceTo(target) > 48.0)) {
                      fairy.clearTarget();
                      target = null;
                   }
 
-                  if (!fairy.isFairyWandering() && owner != null && (double)fairy.distanceTo(owner) > (Double)FairyConfig.TELEPORT_DISTANCE.get()) {
+                  if (!(fairy instanceof CirnoEntity cirno && cirno.isChantingPerfectFreeze())
+                     && !fairy.isFairyWandering() && owner != null && (double)fairy.distanceTo(owner) > (Double)FairyConfig.TELEPORT_DISTANCE.get()) {
                      if (state.isContinuousCasting()) {
                         FairySpellCaster.interruptContinuousCast(fairy, state, now);
                      }
@@ -370,7 +371,7 @@ public final class FairyBehaviour {
 
       LivingEntity target = fairy.getTarget();
       if (target != null
-         && (!FairyHelper.isCombatAlive(target) || target == fairy || FairyHelper.isAlly(fairy, target) || (double)fairy.distanceTo(target) > 48.0)) {
+         && (!FairyHelper.isAttackableTarget(target) || target == fairy || FairyHelper.isAlly(fairy, target) || (double)fairy.distanceTo(target) > 48.0)) {
          fairy.clearTarget();
          target = null;
       }
@@ -378,6 +379,10 @@ public final class FairyBehaviour {
       // 敌人隐身、放霜步冰雕替身之类的法术会把妖精的目标从外部抹掉，从仇恨记忆里找回来。
       if (target == null) {
          target = fairy.restoreAggroTarget();
+      }
+
+      if (target == null && !(fairy instanceof CirnoEntity) && state.isAutoAttackEnabled() && staggeredTick % 10 == 0) {
+         target = pickAutoAttackTarget(fairy);
       }
 
       if (target == null && !state.isMultiCasting() && !state.isContinuousCasting()) {
@@ -418,7 +423,7 @@ public final class FairyBehaviour {
          .getEntitiesOfClass(
             LivingEntity.class,
             fairy.getBoundingBox().inflate(range),
-            entity -> entity instanceof Enemy && FairyHelper.isCombatAlive(entity) && entity != fairy && !FairyHelper.isAlly(fairy, entity)
+            entity -> entity instanceof Enemy && FairyHelper.isAttackableTarget(entity) && entity != fairy && !FairyHelper.isAlly(fairy, entity)
          );
       LivingEntity best = null;
       double bestDistance = Double.MAX_VALUE;
@@ -508,7 +513,7 @@ public final class FairyBehaviour {
    private static LivingEntity pickTargetFromOwner(TamableFairyEntity fairy, Player owner) {
       LivingEntity ownerTarget = owner.getLastHurtMob();
       if (ownerTarget != null
-         && FairyHelper.isCombatAlive(ownerTarget)
+         && FairyHelper.isAttackableTarget(ownerTarget)
          && ownerTarget != fairy
          && !FairyHelper.isAlly(fairy, ownerTarget)
          && owner.tickCount - owner.getLastHurtMobTimestamp() < 200
@@ -518,7 +523,7 @@ public final class FairyBehaviour {
       } else {
          LivingEntity hurtBy = owner.getLastHurtByMob();
          if (hurtBy != null
-            && FairyHelper.isCombatAlive(hurtBy)
+            && FairyHelper.isAttackableTarget(hurtBy)
             && hurtBy != fairy
             && !FairyHelper.isAlly(fairy, hurtBy)
             && owner.tickCount - owner.getLastHurtByMobTimestamp() < 200

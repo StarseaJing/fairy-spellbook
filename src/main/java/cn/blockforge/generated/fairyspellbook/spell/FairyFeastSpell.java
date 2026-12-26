@@ -1,8 +1,10 @@
 package cn.blockforge.generated.fairyspellbook.spell;
 
 import cn.blockforge.generated.fairyspellbook.FairySpellbook;
+import cn.blockforge.generated.fairyspellbook.data.FairyAdvancements;
 import cn.blockforge.generated.fairyspellbook.data.FairyHelper;
 import cn.blockforge.generated.fairyspellbook.entity.CirnoEntity;
+import cn.blockforge.generated.fairyspellbook.entity.SummonedFairyEntity;
 import cn.blockforge.generated.fairyspellbook.entity.SummonedFairyEntity;
 import cn.blockforge.generated.fairyspellbook.entity.TamableFairyEntity;
 import com.github.tartaricacid.touhoulittlemaid.entity.passive.EntityMaid;
@@ -129,6 +131,7 @@ public class FairyFeastSpell extends AbstractSpell {
    public List<MutableComponent> getUniqueInfo(int spellLevel, LivingEntity caster) {
       return List.of(
          Component.translatable("ui.fairy_spellbook.fairy_feast.count", getSummonCount(spellLevel)),
+         Component.translatable("ui.fairy_spellbook.fairy_feast.health", SummonedFairyEntity.maxHealthForFeastLevel(spellLevel)),
          Component.translatable("ui.fairy_spellbook.fairy_feast.duration", DURATION_TICKS / 20)
       );
    }
@@ -178,7 +181,7 @@ public class FairyFeastSpell extends AbstractSpell {
       SummonedEntitiesCastData castData = new SummonedEntitiesCastData();
       int count = getSummonCount(spellLevel);
       for (int i = 0; i < count; i++) {
-         TamableFairyEntity fairy = FairyFeastLoadout.summonFairy(level, caster, ownerId, i, count);
+         TamableFairyEntity fairy = FairyFeastLoadout.summonFairy(level, caster, ownerId, i, count, spellLevel);
          if (fairy == null || !level.addFreshEntity(fairy)) continue;
          SummonManager.initSummon(caster, fairy, DURATION_TICKS, castData);
          this.spawnSummonParticles(level, fairy);
@@ -217,6 +220,7 @@ public class FairyFeastSpell extends AbstractSpell {
          persistent.putLong(LAST_CIRNO_ENCOUNTER_TAG, now);
          persistent.remove(LEGACY_CIRNO_ENCOUNTER_TAG);
          playerData.put(Player.PERSISTED_NBT_TAG, persistent);
+         FairyAdvancements.award(player, FairyAdvancements.CIRNO_ENCOUNTER);
       }
    }
 

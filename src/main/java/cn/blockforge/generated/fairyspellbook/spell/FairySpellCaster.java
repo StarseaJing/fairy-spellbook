@@ -439,13 +439,15 @@ public final class FairySpellCaster {
    private static boolean isReplacementCandidate(TamableFairyEntity fairy, @Nullable LivingEntity candidate) {
       return candidate != null
          && candidate != fairy
-         && FairyHelper.isCombatAlive(candidate)
+         && FairyHelper.isAttackableTarget(candidate)
          && !FairyHelper.isAlly(fairy, candidate)
          && !((double)fairy.distanceTo(candidate) > 32.0);
    }
 
    private static boolean isValidCastTarget(TamableFairyEntity fairy, @Nullable LivingEntity target) {
-      return target != null && FairyHelper.isCombatAlive(target) && !((double)fairy.distanceTo(target) > 32.0);
+      return target != null && FairyHelper.isCombatAlive(target)
+         && (FairyHelper.isAttackableTarget(target) || FairyHelper.isAlly(fairy, target))
+         && fairy.distanceToSqr(target) <= 32.0 * 32.0;
    }
 
    private static Set<UUID> collectNewSummons(TamableFairyEntity fairy, @Nullable Set<UUID> before) {

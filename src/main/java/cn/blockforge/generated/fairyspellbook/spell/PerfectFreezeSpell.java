@@ -239,7 +239,7 @@ public class PerfectFreezeSpell extends AbstractSpell {
    }
 
    private static boolean canAffect(LivingEntity caster, LivingEntity target) {
-      return target != caster && !DamageSources.isFriendlyFireBetween(caster, target)
+      return target != caster && FairyHelper.isAttackableTarget(target) && !DamageSources.isFriendlyFireBetween(caster, target)
          && !FairyAlliance.areFriendly(caster, target)
          && (!(caster instanceof TamableFairyEntity fairy) || !FairyHelper.isAlly(fairy, target));
    }

@@ -5,6 +5,7 @@ import cn.blockforge.generated.fairyspellbook.api.FairySuppressionZone;
 import cn.blockforge.generated.fairyspellbook.config.FairyConfig;
 import cn.blockforge.generated.fairyspellbook.data.FairyHelper;
 import cn.blockforge.generated.fairyspellbook.data.FairyState;
+import cn.blockforge.generated.fairyspellbook.entity.CirnoEntity;
 import cn.blockforge.generated.fairyspellbook.entity.TamableFairyEntity;
 import java.util.EnumSet;
 import net.minecraft.world.entity.LivingEntity;
@@ -73,6 +74,10 @@ public class FairyOrbitGoal extends Goal {
          long now = this.fairy.level().getGameTime();
          this.faceTarget(target);
          this.fairy.getLookControl().setLookAt(target, 30.0F, 30.0F);
+         if (this.fairy instanceof CirnoEntity cirno && cirno.isChantingPerfectFreeze()) {
+            this.stopMoving();
+            return;
+         }
          double distance = (double)this.fairy.distanceTo(target);
          this.tryNativeAttack(target, distance);
          if (state.getStance(now) == 1) {
@@ -337,7 +342,7 @@ public class FairyOrbitGoal extends Goal {
    private LivingEntity resolveTarget() {
       if (!this.fairy.isFairySitting() && !FairySuppressionZone.suppresses(this.fairy)) {
          LivingEntity target = this.fairy.getTarget();
-         if (target == null || !FairyHelper.isCombatAlive(target) || target == this.fairy) {
+         if (target == null || !FairyHelper.isAttackableTarget(target) || target == this.fairy) {
             return null;
          } else {
             return FairyHelper.isAlly(this.fairy, target) ? null : target;

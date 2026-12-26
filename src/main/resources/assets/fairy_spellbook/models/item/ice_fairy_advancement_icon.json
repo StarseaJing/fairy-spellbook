@@ -1,0 +1,6 @@
+{
+  "parent": "minecraft:item/generated",
+  "textures": {
+    "layer0": "fairy_spellbook:item/ice_fairy_advancement_icon"
+  }
+}

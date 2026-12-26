@@ -4,6 +4,7 @@ import cn.blockforge.generated.fairyspellbook.FairySpellbook;
 import cn.blockforge.generated.fairyspellbook.ai.FairyPacifyGoal;
 import cn.blockforge.generated.fairyspellbook.api.FairySuppressionZone;
 import cn.blockforge.generated.fairyspellbook.config.FairyConfig;
+import cn.blockforge.generated.fairyspellbook.data.FairyAdvancements;
 import cn.blockforge.generated.fairyspellbook.data.FairyAlliance;
 import cn.blockforge.generated.fairyspellbook.data.FairyHelper;
 import cn.blockforge.generated.fairyspellbook.data.FairyState;
@@ -17,14 +18,12 @@ import io.redspace.ironsspellbooks.effect.AbyssalShroudEffect;
 import io.redspace.ironsspellbooks.effect.EvasionEffect;
 import io.redspace.ironsspellbooks.registries.MobEffectRegistry;
 import java.util.ArrayList;
-import java.util.HashSet;
 import java.util.List;
-import java.util.Set;
 import java.util.UUID;
 import net.minecraft.ChatFormatting;
 import net.minecraft.core.particles.ParticleTypes;
+import net.minecraft.core.registries.Registries;
 import net.minecraft.network.chat.Component;
-import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
@@ -41,9 +40,7 @@ import net.minecraft.world.entity.animal.AbstractGolem;
 import net.minecraft.world.entity.monster.Enemy;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.entity.projectile.Projectile;
-import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.item.Items;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.EntityHitResult;
 import net.minecraft.world.phys.HitResult;
@@ -62,7 +59,7 @@ import net.minecraftforge.eventbus.api.EventPriority;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.common.Mod.EventBusSubscriber;
 import net.minecraftforge.fml.common.Mod.EventBusSubscriber.Bus;
-import net.minecraftforge.registries.ForgeRegistries;
+import net.minecraftforge.registries.MissingMappingsEvent;
 
 @EventBusSubscriber(
    modid = "fairy_spellbook",
@@ -70,9 +67,7 @@ import net.minecraftforge.registries.ForgeRegistries;
 )
 public final class FairyEvents {
    private static final EquipmentSlot[] ARMOR_SLOTS = new EquipmentSlot[]{EquipmentSlot.HEAD, EquipmentSlot.CHEST, EquipmentSlot.LEGS, EquipmentSlot.FEET};
-   private static final String DEFAULT_TAME_ITEMS = "minecraft:glow_berries,minecraft:sugar";
-   private static volatile String cachedTameItemsConfig;
-   private static volatile Set<Item> cachedTameItems = Set.of(Items.GLOW_BERRIES, Items.SUGAR);
+   private static final float CIRNO_FAIRY_DAMAGE_MULTIPLIER = 0.65F;
    /** 防止「生命联结」分摊伤害时递归触发自己，导致伤害被无限分摊。 */
    private static boolean lifeLinkSharing = false;
 
@@ -80,48 +75,16 @@ public final class FairyEvents {
    }
 
    public static boolean isTamingItem(ItemStack stack) {
-      return !stack.isEmpty() && getTamingItems().contains(stack.getItem());
+      return stack.is(FairySpellbook.ARCANE_CANDY.get());
    }
 
-   private static Set<Item> getTamingItems() {
-      String raw;
-      try {
-         raw = (String)FairyConfig.TAME_ITEMS.get();
-      } catch (Exception var5) {
-         raw = DEFAULT_TAME_ITEMS;
-      }
-
-      if (raw == null || raw.isEmpty()) {
-         raw = DEFAULT_TAME_ITEMS;
-      }
-
-      if (raw.equals(cachedTameItemsConfig)) {
-         return cachedTameItems;
-      }
-
-      Set<Item> parsed = new HashSet<>();
-
-      for (String part : raw.split(",")) {
-         String trimmed = part.trim();
-         if (!trimmed.isEmpty()) {
-            ResourceLocation id = ResourceLocation.tryParse(trimmed);
-            if (id != null) {
-               Item item = (Item)ForgeRegistries.ITEMS.getValue(id);
-               if (item != null) {
-                  parsed.add(item);
-               }
-            }
+   @SubscribeEvent
+   public static void onMissingMappings(MissingMappingsEvent event) {
+      for (MissingMappingsEvent.Mapping<net.minecraft.world.item.Item> mapping : event.getMappings(Registries.ITEM, FairySpellbook.MOD_ID)) {
+         if ("magic_fairy_candy".equals(mapping.getKey().getPath())) {
+            mapping.remap(FairySpellbook.ARCANE_CANDY.get());
          }
       }
-
-      if (parsed.isEmpty()) {
-         parsed.add(Items.GLOW_BERRIES);
-         parsed.add(Items.SUGAR);
-      }
-
-      cachedTameItemsConfig = raw;
-      cachedTameItems = Set.copyOf(parsed);
-      return cachedTameItems;
    }
 
    @SubscribeEvent
@@ -159,6 +122,7 @@ public final class FairyEvents {
                }
 
                serverLevel.sendParticles(ParticleTypes.HEART, tamed.getX(), tamed.getY() + 0.7, tamed.getZ(), 8, 0.4, 0.4, 0.4, 0.02);
+               FairyAdvancements.award(player, FairyAdvancements.FAIRY_CONTRACT);
                player.displayClientMessage(Component.translatable("message.fairy_spellbook.tamed").withStyle(ChatFormatting.LIGHT_PURPLE), true);
                return;
             }
@@ -396,6 +360,10 @@ public final class FairyEvents {
          return;
       }
 
+      if (fairy instanceof CirnoEntity && isMaidFairyDamage(event.getSource())) {
+         event.setAmount(event.getAmount() * CIRNO_FAIRY_DAMAGE_MULTIPLIER);
+      }
+
       // 生命联结：和其他同主人、同样带有生命联结buff的女仆妖精平均分摊这次伤害。
       shareLifeLinkDamage(event, fairy);
 
@@ -416,6 +384,14 @@ public final class FairyEvents {
             }
          }
       }
+   }
+
+   private static boolean isMaidFairyDamage(DamageSource source) {
+      Entity attacker = source.getEntity();
+      if (source.getDirectEntity() instanceof Projectile projectile && (attacker == null || attacker == projectile)) {
+         attacker = projectile.getOwner();
+      }
+      return attacker instanceof EntityFairy || attacker instanceof TamableFairyEntity && !(attacker instanceof CirnoEntity);
    }
 
    /** 生命联结：把一只妖精受到的伤害平均分给同主人、同样带有该buff的其他女仆妖精。 */

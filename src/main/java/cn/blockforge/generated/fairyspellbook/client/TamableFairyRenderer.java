@@ -1,0 +1,46 @@
+package cn.blockforge.generated.fairyspellbook.client;
+
+import cn.blockforge.generated.fairyspellbook.entity.TamableFairyEntity;
+import com.mojang.blaze3d.vertex.PoseStack;
+import com.mojang.math.Axis;
+import net.minecraft.client.renderer.entity.MobRenderer;
+import net.minecraft.client.renderer.entity.EntityRendererProvider.Context;
+import net.minecraft.resources.ResourceLocation;
+
+/**
+ * 驯服后的女仆妖精：模型换成 magical_maid_fairy.json，
+ * 18 种贴图换成 assets/fairy_spellbook/textures/entity/maid_fairy/maid_fairy_0~17.png。
+ */
+public class TamableFairyRenderer extends MobRenderer<TamableFairyEntity, TamableFairyModelWrapper> {
+   public static final ResourceLocation MODEL_ID = ResourceLocation.fromNamespaceAndPath("fairy_spellbook", "bedrock/entity/magical_maid_fairy");
+   private static final int VARIANT_COUNT = 18;
+   private static final ResourceLocation[] TEXTURES = createTextures();
+
+   public TamableFairyRenderer(Context context) {
+      super(context, new TamableFairyModelWrapper(MODEL_ID), 0.5F);
+      this.addLayer(new FairyGlowLayer(this));
+   }
+
+   private static ResourceLocation[] createTextures() {
+      ResourceLocation[] textures = new ResourceLocation[VARIANT_COUNT];
+
+      for (int i = 0; i < VARIANT_COUNT; i++) {
+         textures[i] = ResourceLocation.fromNamespaceAndPath("fairy_spellbook", "textures/entity/maid_fairy/maid_fairy_" + i + ".png");
+      }
+
+      return textures;
+   }
+
+   protected void setupRotations(TamableFairyEntity fairy, PoseStack poseStack, float ageInTicks, float rotationYaw, float partialTicks) {
+      super.setupRotations(fairy, poseStack, ageInTicks, rotationYaw, partialTicks);
+      // 歌唱时保持正立静止，不叠加飞行时的前倾姿态。
+      if (!fairy.onGround() && !fairy.isSinging()) {
+         poseStack.mulPose(Axis.XN.rotationDegrees(8.0F));
+      }
+   }
+
+   public ResourceLocation getTextureLocation(TamableFairyEntity entity) {
+      int index = Math.floorMod(entity.getFairyTypeOrdinal(), VARIANT_COUNT);
+      return TEXTURES[index];
+   }
+}

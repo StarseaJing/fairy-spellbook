@@ -1,0 +1,46 @@
+{
+  "type": "touhou_little_maid:altar_crafting",
+  "output": {
+    "type": "minecraft:item",
+    "nbt": {
+      "Item": {
+        "id": "fairy_spellbook:fairy_box",
+        "Count": 1
+      }
+    }
+  },
+  "power": 0.25,
+  "ingredients": [
+    {
+      "item": "minecraft:chest"
+    },
+    {
+      "item": "minecraft:amethyst_shard"
+    },
+    {
+      "item": "minecraft:copper_ingot"
+    },
+    [
+      {
+        "item": "minecraft:oxeye_daisy"
+      },
+      {
+        "item": "minecraft:lily_of_the_valley"
+      },
+      {
+        "item": "minecraft:azure_bluet"
+      }
+    ],
+    [
+      {
+        "item": "minecraft:oxeye_daisy"
+      },
+      {
+        "item": "minecraft:lily_of_the_valley"
+      },
+      {
+        "item": "minecraft:azure_bluet"
+      }
+    ]
+  ]
+}

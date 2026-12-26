@@ -1,0 +1,12 @@
+{
+  "values": [
+    "minecraft:snowy_plains",
+    {"id": "minecraft:snowy_mountains", "required": false},
+    "minecraft:snowy_beach",
+    {"id": "minecraft:snowy_taiga_mountains", "required": false},
+    "minecraft:snowy_taiga",
+    {"id": "minecraft:snowy_taiga_hills", "required": false},
+    "minecraft:grove",
+    "minecraft:snowy_slopes"
+  ]
+}

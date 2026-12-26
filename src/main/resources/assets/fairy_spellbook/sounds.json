@@ -1,0 +1,48 @@
+{
+  "fairy_sing01": {
+    "category": "music",
+    "sounds": [
+      {
+        "name": "fairy_spellbook:fairy_sing01",
+        "stream": true
+      }
+    ]
+  },
+  "entity.cirno.summon": {
+    "sounds": [
+      "fairy_spellbook:entity/cirno/summon_01",
+      "fairy_spellbook:entity/cirno/summon_02",
+      "fairy_spellbook:entity/cirno/summon_03"
+    ]
+  },
+  "entity.cirno.spell_attack": {
+    "sounds": [
+      "fairy_spellbook:entity/cirno/spell_attack_01",
+      "fairy_spellbook:entity/cirno/spell_attack_02",
+      "fairy_spellbook:entity/cirno/spell_attack_03",
+      "fairy_spellbook:entity/cirno/spell_attack_04"
+    ]
+  },
+  "entity.cirno.hurt": {
+    "sounds": [
+      "fairy_spellbook:entity/cirno/hurt_01",
+      "fairy_spellbook:entity/cirno/hurt_02"
+    ]
+  },
+  "entity.cirno.death": {
+    "sounds": [
+      "fairy_spellbook:entity/cirno/death"
+    ]
+  },
+  "entity.cirno.kill": {
+    "sounds": [
+      "fairy_spellbook:entity/cirno/kill_01",
+      "fairy_spellbook:entity/cirno/kill_02"
+    ]
+  },
+  "entity.cirno.perfect_freeze": {
+    "sounds": [
+      "fairy_spellbook:entity/cirno/perfect_freeze"
+    ]
+  }
+}

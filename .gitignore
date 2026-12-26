@@ -1,0 +1,57 @@
+# Gradle / Forge build outputs and local dependencies
+.gradle/
+/build/
+/out/
+/bin/
+/target/
+/libs/
+/dist/
+*.class
+*.jar
+!gradle/wrapper/gradle-wrapper.jar
+/src/generated/resources/.cache/
+
+# Minecraft development instances
+/run/
+/run-*/
+/runClient/
+/runServer/
+/runData/
+/runs/
+/logs/
+/crash-reports/
+/saves/
+/world/
+*.log
+hs_err_pid*
+replay_pid*
+*.hprof
+
+# IDE and OS metadata
+.idea/
+.vscode/
+.settings/
+.classpath
+.project
+.factorypath
+*.iml
+*.ipr
+*.iws
+*.launch
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Local configuration, signing material and backups
+/.backups/
+/local.properties
+.env
+.env.*
+!.env.example
+*.jks
+*.keystore
+*.p12
+*.bak
+*.tmp
+*~
+/docs/

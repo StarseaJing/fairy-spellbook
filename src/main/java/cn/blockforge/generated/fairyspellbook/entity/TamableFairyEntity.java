@@ -300,6 +300,13 @@ public class TamableFairyEntity extends TamableAnimal implements RangedAttackMob
       } else if (held.getItem() instanceof FairyDismissBookItem) {
          if (!this.level().isClientSide) {
             if (this.isTame()) {
+               if (!FairyHelper.isOwner(this, player)) {
+                  player.displayClientMessage(
+                     Component.translatable("message.fairy_spellbook.dismiss_not_owner").withStyle(ChatFormatting.RED), true
+                  );
+                  return InteractionResult.CONSUME;
+               }
+
                this.dismissFairy();
                if (this.level() instanceof ServerLevel serverLevel) {
                   serverLevel.sendParticles(ParticleTypes.POOF, this.getX(), this.getY() + 0.7, this.getZ(), 10, 0.3, 0.4, 0.3, 0.02);

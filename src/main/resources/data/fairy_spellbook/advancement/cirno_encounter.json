@@ -1,7 +1,7 @@
 {
   "parent": "minecraft:adventure/root",
   "display": {
-    "icon": {"item": "fairy_spellbook:cirno_spawn_egg"},
+    "icon": {"id": "fairy_spellbook:cirno_spawn_egg"},
     "title": {"translate": "advancement.fairy_spellbook.cirno_encounter.title"},
     "description": {"translate": "advancement.fairy_spellbook.cirno_encounter.description"},
     "frame": "task",

@@ -57,7 +57,7 @@ public final class FairyFeastLoadout {
       if (caster instanceof Player player) {
          fairy.tame(player);
       } else {
-         fairy.setTame(true);
+         fairy.setTame(true, false);
          fairy.setOwnerUUID(ownerId);
       }
       fairy.setBehaviour(FairyState.BEHAVIOUR_FOLLOW);
@@ -159,7 +159,7 @@ public final class FairyFeastLoadout {
    }
 
    /** 把配置里的逗号分隔法术 ID 解析成法术列表；没写命名空间时默认按 irons_spellbooks 处理。 */
-   private static List<AbstractSpell> readPool(net.minecraftforge.common.ForgeConfigSpec.ConfigValue<String> config, String fallback) {
+   private static List<AbstractSpell> readPool(net.neoforged.neoforge.common.ModConfigSpec.ConfigValue<String> config, String fallback) {
       String raw;
       try {
          raw = config.get();

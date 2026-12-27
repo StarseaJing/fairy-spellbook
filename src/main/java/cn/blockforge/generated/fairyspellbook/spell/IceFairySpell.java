@@ -174,7 +174,7 @@ public class IceFairySpell extends AbstractSpell {
       }
 
       cirno.moveTo(position.x, position.y, position.z, caster.getYRot(), 0.0F);
-      cirno.setTame(true);
+      cirno.setTame(true, false);
       cirno.setOwnerUUID(ownerId);
       cirno.setBehaviour(FairyState.BEHAVIOUR_FOLLOW);
       cirno.getFairyState().setAutoAttackEnabled(true);

@@ -5,20 +5,16 @@ import cn.blockforge.generated.fairyspellbook.data.FairyBoxPreview;
 import com.github.tartaricacid.simplebedrockmodel.client.manager.BedrockEntityModelRegisterEvent;
 import com.github.tartaricacid.touhoulittlemaid.client.model.bedrock.SimpleBedrockModel;
 import java.io.InputStream;
-import net.minecraft.client.gui.screens.MenuScreens;
 import net.minecraft.world.entity.EntityType;
-import net.minecraft.world.inventory.MenuType;
-import net.minecraftforge.api.distmarker.Dist;
-import net.minecraftforge.client.event.EntityRenderersEvent.RegisterRenderers;
-import net.minecraftforge.client.event.RegisterClientTooltipComponentFactoriesEvent;
-import net.minecraftforge.eventbus.api.SubscribeEvent;
-import net.minecraftforge.fml.common.Mod.EventBusSubscriber;
-import net.minecraftforge.fml.common.Mod.EventBusSubscriber.Bus;
-import net.minecraftforge.fml.event.lifecycle.FMLClientSetupEvent;
+import net.neoforged.api.distmarker.Dist;
+import net.neoforged.neoforge.client.event.EntityRenderersEvent.RegisterRenderers;
+import net.neoforged.neoforge.client.event.RegisterClientTooltipComponentFactoriesEvent;
+import net.neoforged.bus.api.SubscribeEvent;
+import net.neoforged.fml.common.EventBusSubscriber;
+import net.neoforged.neoforge.client.event.RegisterMenuScreensEvent;
 
 @EventBusSubscriber(
    modid = "fairy_spellbook",
-   bus = Bus.MOD,
    value = {Dist.CLIENT}
 )
 public final class ClientSetup {
@@ -26,8 +22,8 @@ public final class ClientSetup {
    }
 
    @SubscribeEvent
-   public static void onClientSetup(FMLClientSetupEvent event) {
-      event.enqueueWork(() -> MenuScreens.register((MenuType)FairySpellbook.FAIRY_MENU.get(), FairySpellScreen::new));
+   public static void onRegisterMenuScreens(RegisterMenuScreensEvent event) {
+      event.register(FairySpellbook.FAIRY_MENU.get(), FairySpellScreen::new);
    }
 
    /** 把女仆妖精的新基岩模型注册进东方小女仆的模型表里，渲染时就能按模型 ID 取到它。 */

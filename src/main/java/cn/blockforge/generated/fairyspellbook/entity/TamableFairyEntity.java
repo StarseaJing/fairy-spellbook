@@ -35,6 +35,7 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.network.syncher.EntityDataAccessor;
 import net.minecraft.network.syncher.EntityDataSerializers;
 import net.minecraft.network.syncher.SynchedEntityData;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundEvent;
@@ -70,12 +71,11 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.Level;
-import net.minecraftforge.network.NetworkHooks;
 
 public class TamableFairyEntity extends TamableAnimal implements RangedAttackMob, FlyingAnimal {
-   private static final UUID SPEED_MODIFIER_BABY_UUID = UUID.fromString("ec4149f2-179d-48b8-ac8e-444e983651e0");
+   private static final ResourceLocation BABY_SPEED_ID = ResourceLocation.fromNamespaceAndPath(FairySpellbook.MOD_ID, "baby_speed");
    private static final AttributeModifier SPEED_MODIFIER_BABY = new AttributeModifier(
-      SPEED_MODIFIER_BABY_UUID, "Baby speed boost", 0.2, Operation.MULTIPLY_BASE
+      BABY_SPEED_ID, 0.2, Operation.ADD_MULTIPLIED_BASE
    );
    private static final double AIMED_SHOT_PROBABILITY = 0.9;
    private static final String FAIRY_TYPE_TAG = "FairyType";
@@ -184,14 +184,14 @@ public class TamableFairyEntity extends TamableAnimal implements RangedAttackMob
       });
    }
 
-   protected void defineSynchedData() {
-      super.defineSynchedData();
-      this.entityData.define(DATA_FAIRY_TYPE, FairyType.BLACK.ordinal());
-      this.entityData.define(DATA_BABY_ID, false);
-      this.entityData.define(DATA_BEHAVIOUR, (byte)0);
-      this.entityData.define(DATA_COMBAT_LOCKED, false);
-      this.entityData.define(DATA_SINGING_ANIM, 0);
-      this.entityData.define(DATA_CAST, new CompoundTag());
+   protected void defineSynchedData(SynchedEntityData.Builder builder) {
+      super.defineSynchedData(builder);
+      builder.define(DATA_FAIRY_TYPE, FairyType.BLACK.ordinal());
+      builder.define(DATA_BABY_ID, false);
+      builder.define(DATA_BEHAVIOUR, (byte)0);
+      builder.define(DATA_COMBAT_LOCKED, false);
+      builder.define(DATA_SINGING_ANIM, 0);
+      builder.define(DATA_CAST, new CompoundTag());
    }
 
    // 同步一次完整的施法事件，避免瞬发法术在同一 tick 开始和结束时丢失动作。
@@ -407,7 +407,7 @@ public class TamableFairyEntity extends TamableAnimal implements RangedAttackMob
 
       this.clearTarget();
       state.clearAggroTarget();
-      this.setTame(false);
+      this.setTame(false, false);
       this.setOwnerUUID(null);
       // 无主以后改成游荡，活动范围设在她现在的位置；其余设置原样保留
       this.setBehaviour(FairyState.BEHAVIOUR_WANDER);
@@ -503,8 +503,8 @@ public class TamableFairyEntity extends TamableAnimal implements RangedAttackMob
 
    private void openSpellScreen(Player player) {
       if (player instanceof ServerPlayer serverPlayer) {
-         NetworkHooks.openScreen(
-            serverPlayer, new SimpleMenuProvider((windowId, inventory, p) -> new FairySpellMenu(windowId, inventory, this), this.getDisplayName()), buffer -> {
+         serverPlayer.openMenu(
+            new SimpleMenuProvider((windowId, inventory, p) -> new FairySpellMenu(windowId, inventory, this), this.getDisplayName()), buffer -> {
                buffer.writeVarInt(this.getId());
 
                for (int slot = 0; slot < 6; slot++) {
@@ -720,9 +720,21 @@ public class TamableFairyEntity extends TamableAnimal implements RangedAttackMob
       }
    }
 
+   /** 在伤害通过盾牌与无敌帧判定后、护甲计算前分摊生命联结伤害。 */
+   @Override
+   protected void actuallyHurt(DamageSource source, float amount) {
+      if (!this.isInvulnerableTo(source) && !this.damageContainers.isEmpty()) {
+         var damage = this.damageContainers.peek();
+         FairyEvents.onFairyHurt(this, damage);
+         amount = damage.getNewDamage();
+      }
+      super.actuallyHurt(source, amount);
+   }
+
    /** 驯服后的女仆妖精不会被淹死（无主的妖精还是会溺水）。 */
-   public boolean canBreatheUnderwater() {
-      return this.isTame();
+   @Override
+   protected int decreaseAirSupply(int air) {
+      return this.isTame() ? air : super.decreaseAirSupply(air);
    }
 
    public boolean isFlying() {
@@ -750,9 +762,10 @@ public class TamableFairyEntity extends TamableAnimal implements RangedAttackMob
       return this.isBaby() ? 0.75F : 1.0F;
    }
 
-   protected float getStandingEyeHeight(Pose pose, EntityDimensions size) {
-      float height = super.getStandingEyeHeight(pose, size);
-      return this.isBaby() ? height - 0.1F : height;
+   @Override
+   protected EntityDimensions getDefaultDimensions(Pose pose) {
+      EntityDimensions dimensions = super.getDefaultDimensions(pose);
+      return this.isBaby() ? dimensions.withEyeHeight(dimensions.eyeHeight() - 0.1F) : dimensions;
    }
 
    public boolean isFood(ItemStack stack) {
@@ -920,7 +933,7 @@ public class TamableFairyEntity extends TamableAnimal implements RangedAttackMob
       if (this.isSummonedFairy()) compound.putInt("SummonedTicksLeft", this.summonedTicksLeft);
       compound.putInt(LIGHTNING_STRIKES_TAG, this.lightningStrikes);
       compound.putLong(NEXT_LIGHTNING_BONUS_TICK_TAG, this.nextLightningBonusTick);
-      compound.put("FairyState", this.fairyState.saveToTag());
+      compound.put("FairyState", this.fairyState.saveToTag(this.registryAccess()));
    }
 
    public void readAdditionalSaveData(CompoundTag compound) {
@@ -948,7 +961,7 @@ public class TamableFairyEntity extends TamableAnimal implements RangedAttackMob
       }
 
       if (compound.contains("FairyState", 10)) {
-         this.fairyState.loadFromTag(compound.getCompound("FairyState"));
+         this.fairyState.loadFromTag(compound.getCompound("FairyState"), this.registryAccess());
       }
 
       this.setBehaviour(this.fairyState.getBehaviour());

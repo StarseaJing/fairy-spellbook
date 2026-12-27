@@ -132,10 +132,10 @@ public class FairySpellMenu extends AbstractContainerMenu {
       }
 
       // 盔甲槽：右侧竖向 4 个，间距 22
-      this.addSlot(new FairySpellMenu.ArmorSlot(equipmentContainer, 0, 177, 27, EquipmentSlot.HEAD));
-      this.addSlot(new FairySpellMenu.ArmorSlot(equipmentContainer, 1, 177, 49, EquipmentSlot.CHEST));
-      this.addSlot(new FairySpellMenu.ArmorSlot(equipmentContainer, 2, 177, 71, EquipmentSlot.LEGS));
-      this.addSlot(new FairySpellMenu.ArmorSlot(equipmentContainer, 3, 177, 93, EquipmentSlot.FEET));
+      this.addSlot(new FairySpellMenu.ArmorSlot(equipmentContainer, 0, 177, 27, EquipmentSlot.HEAD, fairy));
+      this.addSlot(new FairySpellMenu.ArmorSlot(equipmentContainer, 1, 177, 49, EquipmentSlot.CHEST, fairy));
+      this.addSlot(new FairySpellMenu.ArmorSlot(equipmentContainer, 2, 177, 71, EquipmentSlot.LEGS, fairy));
+      this.addSlot(new FairySpellMenu.ArmorSlot(equipmentContainer, 3, 177, 93, EquipmentSlot.FEET, fairy));
 
       for (int row = 0; row < 3; row++) {
          for (int col = 0; col < 9; col++) {
@@ -508,10 +508,12 @@ public class FairySpellMenu extends AbstractContainerMenu {
 
    public static class ArmorSlot extends Slot {
       private final EquipmentSlot equipmentSlot;
+      private final LivingEntity wearer;
 
-      public ArmorSlot(Container container, int index, int x, int y, EquipmentSlot equipmentSlot) {
+      public ArmorSlot(Container container, int index, int x, int y, EquipmentSlot equipmentSlot, @Nullable LivingEntity wearer) {
          super(container, index, x, y);
          this.equipmentSlot = equipmentSlot;
+         this.wearer = wearer;
          // 空槽时画原版的盔甲空置花纹，一眼看出这个格子放头盔、胸甲、护腿还是靴子
          ResourceLocation emptyIcon = switch (equipmentSlot) {
             case HEAD -> InventoryMenu.EMPTY_ARMOR_SLOT_HELMET;
@@ -524,7 +526,7 @@ public class FairySpellMenu extends AbstractContainerMenu {
       }
 
       public boolean mayPlace(ItemStack stack) {
-         return LivingEntity.getEquipmentSlotForItem(stack) == this.equipmentSlot;
+         return this.wearer != null && stack.canEquip(this.equipmentSlot, this.wearer);
       }
 
       public int getMaxStackSize() {

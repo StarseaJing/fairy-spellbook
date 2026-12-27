@@ -1,14 +1,9 @@
 {
-  "type": "touhou_little_maid:altar_crafting",
-  "output": {
-    "type": "minecraft:item",
-    "nbt": {
-      "Item": {
-        "id": "fairy_spellbook:fairy_box",
-        "Count": 1
-      }
-    }
-  },
+  "type": "touhou_little_maid:altar_recipe_serializers",
+  "category": "misc",
+  "entity": "minecraft:item",
+  "lang": "jei.touhou_little_maid.altar_craft.item_craft.result",
+  "result": {"id": "fairy_spellbook:fairy_box", "count": 1},
   "power": 0.25,
   "ingredients": [
     {

@@ -2,8 +2,13 @@ package cn.blockforge.generated.fairyspellbook.mixin;
 
 import cn.blockforge.generated.fairyspellbook.FairySpellbook;
 import cn.blockforge.generated.fairyspellbook.spell.FairyLivingSongSpell;
+import com.github.tartaricacid.touhoulittlemaid.entity.passive.EntityMaid;
+import io.redspace.ironsspellbooks.api.spells.SpellSlot;
+import java.util.List;
+import net.minecraft.world.item.ItemStack;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Pseudo;
+import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
@@ -12,8 +17,17 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 @Pseudo
 @Mixin(targets = "com.github.yimeng261.maidspell.spell.providers.IronsSpellbooksProvider", remap = false)
 abstract class LivingSongSelectionMixin {
-   @Inject(method = "isSpellBlacklisted(Ljava/lang/String;)Z", at = @At("HEAD"), cancellable = true, require = 0, remap = false)
-   private static void fairySpellbook$skipPlayerOnlySong(String spellId, CallbackInfoReturnable<Boolean> result) {
-      if ((FairySpellbook.MOD_ID + ":" + FairyLivingSongSpell.NAME).equals(spellId)) result.setReturnValue(true);
+   @Inject(method = "collectSpellFromSingleSpellBook", at = @At("RETURN"), cancellable = true, require = 0, remap = false)
+   private void fairySpellbook$skipPlayerOnlySong(ItemStack book, EntityMaid maid, CallbackInfoReturnable<List<SpellSlot>> result) {
+      var slots = result.getReturnValue();
+      if (slots.stream().anyMatch(slot -> fairySpellbook$isPlayerOnlySong(slot.getSpell().getSpellId()))) {
+         result.setReturnValue(new java.util.ArrayList<>(slots.stream()
+            .filter(slot -> !fairySpellbook$isPlayerOnlySong(slot.getSpell().getSpellId())).toList()));
+      }
+   }
+
+   @Unique
+   private static boolean fairySpellbook$isPlayerOnlySong(String spellId) {
+      return (FairySpellbook.MOD_ID + ":" + FairyLivingSongSpell.NAME).equals(spellId);
    }
 }

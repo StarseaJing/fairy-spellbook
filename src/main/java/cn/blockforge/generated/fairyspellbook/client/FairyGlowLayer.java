@@ -43,6 +43,7 @@ public class FairyGlowLayer extends RenderLayer<TamableFairyEntity, TamableFairy
       VertexConsumer consumer = buffer.getBuffer(RenderType.entityTranslucentEmissive(texture));
       float alpha = 0.5F + 0.15F * Mth.sin(ageInTicks * 0.25F);
       // 用全亮光照（0xF000F0）渲染，暗处也能看出这层光晕在发光。
-      this.getParentModel().renderToBuffer(poseStack, consumer, 15728880, OverlayTexture.NO_OVERLAY, 0.8F, 1.0F, 0.92F, alpha);
+      int color = net.minecraft.util.FastColor.ARGB32.colorFromFloat(alpha, 0.8F, 1.0F, 0.92F);
+      this.getParentModel().renderToBuffer(poseStack, consumer, 15728880, OverlayTexture.NO_OVERLAY, color);
    }
 }

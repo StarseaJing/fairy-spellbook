@@ -65,7 +65,7 @@ public class SpellSlotContainer implements Container {
       if (this.state != null && index >= 0 && index < 6) {
          ItemStack previous = this.state.getSpell(index);
          ItemStack next = stack == null ? ItemStack.EMPTY : stack;
-         boolean changed = !ItemStack.isSameItemSameTags(previous, next);
+         boolean changed = !ItemStack.isSameItemSameComponents(previous, next);
          this.state.setSpell(index, next);
          if (changed) {
             // 手动卸下或换掉这一格的卷轴：先中断这一格正在进行的施法，再把这一格的法术冷却清零

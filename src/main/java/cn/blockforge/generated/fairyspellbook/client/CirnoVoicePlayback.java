@@ -15,11 +15,11 @@ import net.minecraft.client.sounds.SoundManager;
 import net.minecraft.sounds.SoundEvent;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.phys.Vec3;
-import net.minecraftforge.api.distmarker.Dist;
-import net.minecraftforge.event.TickEvent;
-import net.minecraftforge.eventbus.api.SubscribeEvent;
-import net.minecraftforge.fml.common.Mod.EventBusSubscriber;
-import net.minecraftforge.registries.ForgeRegistries;
+import net.neoforged.api.distmarker.Dist;
+import net.neoforged.neoforge.client.event.ClientTickEvent;
+import net.neoforged.bus.api.SubscribeEvent;
+import net.neoforged.fml.common.EventBusSubscriber;
+import net.minecraft.core.registries.BuiltInRegistries;
 
 @EventBusSubscriber(modid = FairySpellbook.MOD_ID, value = Dist.CLIENT)
 public final class CirnoVoicePlayback {
@@ -32,7 +32,7 @@ public final class CirnoVoicePlayback {
    public static void play(CirnoVoicePacket packet) {
       Minecraft minecraft = Minecraft.getInstance();
       syncLevel(minecraft);
-      SoundEvent sound = ForgeRegistries.SOUND_EVENTS.getValue(packet.soundId());
+      SoundEvent sound = BuiltInRegistries.SOUND_EVENT.get(packet.soundId());
       if (currentLevel == null || sound == null) {
          return;
       }
@@ -58,13 +58,11 @@ public final class CirnoVoicePlayback {
    }
 
    @SubscribeEvent
-   public static void onClientTick(TickEvent.ClientTickEvent event) {
-      if (event.phase == TickEvent.Phase.END) {
-         Minecraft minecraft = Minecraft.getInstance();
-         syncLevel(minecraft);
-         SoundManager manager = minecraft.getSoundManager();
-         TRACKS.values().removeIf(track -> track.isFinished(manager));
-      }
+   public static void onClientTick(ClientTickEvent.Post event) {
+      Minecraft minecraft = Minecraft.getInstance();
+      syncLevel(minecraft);
+      SoundManager manager = minecraft.getSoundManager();
+      TRACKS.values().removeIf(track -> track.isFinished(manager));
    }
 
    private static void syncLevel(Minecraft minecraft) {

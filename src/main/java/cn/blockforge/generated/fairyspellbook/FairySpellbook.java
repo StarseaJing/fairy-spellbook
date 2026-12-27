@@ -39,71 +39,69 @@ import net.minecraft.world.item.CreativeModeTabs;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Rarity;
-import net.minecraftforge.common.ForgeSpawnEggItem;
-import net.minecraftforge.common.extensions.IForgeMenuType;
-import net.minecraftforge.event.BuildCreativeModeTabContentsEvent;
-import net.minecraftforge.event.entity.EntityAttributeCreationEvent;
-import net.minecraftforge.eventbus.api.IEventBus;
-import net.minecraftforge.fml.ModLoadingContext;
-import net.minecraftforge.fml.common.Mod;
-import net.minecraftforge.fml.config.ModConfig.Type;
-import net.minecraftforge.fml.javafmlmod.FMLJavaModLoadingContext;
-import net.minecraftforge.registries.DeferredRegister;
-import net.minecraftforge.registries.ForgeRegistries;
-import net.minecraftforge.registries.RegistryObject;
+import net.neoforged.neoforge.common.DeferredSpawnEggItem;
+import net.neoforged.neoforge.common.extensions.IMenuTypeExtension;
+import net.neoforged.neoforge.event.BuildCreativeModeTabContentsEvent;
+import net.neoforged.neoforge.event.entity.EntityAttributeCreationEvent;
+import net.neoforged.bus.api.IEventBus;
+import net.neoforged.fml.ModContainer;
+import net.neoforged.fml.common.Mod;
+import net.neoforged.fml.config.ModConfig.Type;
+import net.neoforged.neoforge.registries.DeferredRegister;
+import net.neoforged.neoforge.registries.DeferredHolder;
 import org.slf4j.Logger;
 
 @Mod("fairy_spellbook")
 public final class FairySpellbook {
    public static final String MOD_ID = "fairy_spellbook";
    public static final Logger LOGGER = LogUtils.getLogger();
-   private static final DeferredRegister<SoundEvent> SOUNDS = DeferredRegister.create(ForgeRegistries.SOUND_EVENTS, MOD_ID);
-   public static final RegistryObject<SoundEvent> CIRNO_SUMMON_VOICE = registerSound("entity.cirno.summon");
-   public static final RegistryObject<SoundEvent> CIRNO_ATTACK_VOICE = registerSound("entity.cirno.spell_attack");
-   public static final RegistryObject<SoundEvent> CIRNO_HURT_VOICE = registerSound("entity.cirno.hurt");
-   public static final RegistryObject<SoundEvent> CIRNO_DEATH_VOICE = registerSound("entity.cirno.death");
-   public static final RegistryObject<SoundEvent> CIRNO_KILL_VOICE = registerSound("entity.cirno.kill");
-   public static final RegistryObject<SoundEvent> CIRNO_PERFECT_FREEZE_VOICE = registerSound("entity.cirno.perfect_freeze");
-   public static final DeferredRegister<EntityType<?>> ENTITIES = DeferredRegister.create(ForgeRegistries.ENTITY_TYPES, "fairy_spellbook");
-   public static final RegistryObject<EntityType<TamableFairyEntity>> TAMABLE_FAIRY = ENTITIES.register(
+   private static final DeferredRegister<SoundEvent> SOUNDS = DeferredRegister.create(Registries.SOUND_EVENT, MOD_ID);
+   public static final DeferredHolder<SoundEvent, SoundEvent> CIRNO_SUMMON_VOICE = registerSound("entity.cirno.summon");
+   public static final DeferredHolder<SoundEvent, SoundEvent> CIRNO_ATTACK_VOICE = registerSound("entity.cirno.spell_attack");
+   public static final DeferredHolder<SoundEvent, SoundEvent> CIRNO_HURT_VOICE = registerSound("entity.cirno.hurt");
+   public static final DeferredHolder<SoundEvent, SoundEvent> CIRNO_DEATH_VOICE = registerSound("entity.cirno.death");
+   public static final DeferredHolder<SoundEvent, SoundEvent> CIRNO_KILL_VOICE = registerSound("entity.cirno.kill");
+   public static final DeferredHolder<SoundEvent, SoundEvent> CIRNO_PERFECT_FREEZE_VOICE = registerSound("entity.cirno.perfect_freeze");
+   public static final DeferredRegister<EntityType<?>> ENTITIES = DeferredRegister.create(Registries.ENTITY_TYPE, "fairy_spellbook");
+   public static final DeferredHolder<EntityType<?>, EntityType<TamableFairyEntity>> TAMABLE_FAIRY = ENTITIES.register(
       "tamable_fairy", () -> Builder.of(TamableFairyEntity::new, MobCategory.CREATURE).sized(0.6F, 1.5F).clientTrackingRange(10).build("tamable_fairy")
    );
-   public static final RegistryObject<EntityType<CirnoEntity>> CIRNO = ENTITIES.register(
+   public static final DeferredHolder<EntityType<?>, EntityType<CirnoEntity>> CIRNO = ENTITIES.register(
       "cirno", () -> Builder.of(CirnoEntity::new, MobCategory.MONSTER).sized(0.6F, 1.5F).clientTrackingRange(10).build("cirno")
    );
-   public static final RegistryObject<EntityType<SummonedFairyEntity>> SUMMONED_FAIRY = ENTITIES.register(
+   public static final DeferredHolder<EntityType<?>, EntityType<SummonedFairyEntity>> SUMMONED_FAIRY = ENTITIES.register(
       "summoned_fairy", () -> Builder.of(SummonedFairyEntity::new, MobCategory.CREATURE).sized(0.6F, 1.5F).clientTrackingRange(10).build("summoned_fairy")
    );
-   public static final RegistryObject<EntityType<SummonedCirnoEntity>> SUMMONED_CIRNO = ENTITIES.register(
+   public static final DeferredHolder<EntityType<?>, EntityType<SummonedCirnoEntity>> SUMMONED_CIRNO = ENTITIES.register(
       "summoned_cirno", () -> Builder.of(SummonedCirnoEntity::new, MobCategory.MONSTER).sized(0.6F, 1.5F).clientTrackingRange(10).build("summoned_cirno")
    );
-   public static final DeferredRegister<MenuType<?>> MENUS = DeferredRegister.create(ForgeRegistries.MENU_TYPES, "fairy_spellbook");
-   public static final RegistryObject<MenuType<FairySpellMenu>> FAIRY_MENU = MENUS.register(
-      "fairy_spell", () -> IForgeMenuType.create((windowId, inv, data) -> new FairySpellMenu(windowId, inv, data))
+   public static final DeferredRegister<MenuType<?>> MENUS = DeferredRegister.create(Registries.MENU, "fairy_spellbook");
+   public static final DeferredHolder<MenuType<?>, MenuType<FairySpellMenu>> FAIRY_MENU = MENUS.register(
+      "fairy_spell", () -> IMenuTypeExtension.create((windowId, inv, data) -> new FairySpellMenu(windowId, inv, data))
    );
-   public static final DeferredRegister<Item> ITEMS = DeferredRegister.create(ForgeRegistries.ITEMS, "fairy_spellbook");
-   public static final RegistryObject<Item> FAIRY_BOX = ITEMS.register(
+   public static final DeferredRegister<Item> ITEMS = DeferredRegister.create(Registries.ITEM, "fairy_spellbook");
+   public static final DeferredHolder<Item, Item> FAIRY_BOX = ITEMS.register(
       "fairy_box", () -> new FairyBoxItem(new Item.Properties().stacksTo(1).rarity(Rarity.RARE))
    );
-   public static final RegistryObject<Item> FAIRY_DISMISS_BOOK = ITEMS.register(
+   public static final DeferredHolder<Item, Item> FAIRY_DISMISS_BOOK = ITEMS.register(
       "fairy_dismiss_book", () -> new FairyDismissBookItem(new Item.Properties().stacksTo(1).rarity(Rarity.UNCOMMON))
    );
-   public static final RegistryObject<Item> CIRNO_SPAWN_EGG = ITEMS.register(
-      "cirno_spawn_egg", () -> new ForgeSpawnEggItem(FairySpellbook.CIRNO, 0xFFFFFF, 0xFFFFFF, new Item.Properties())
+   public static final DeferredHolder<Item, Item> CIRNO_SPAWN_EGG = ITEMS.register(
+      "cirno_spawn_egg", () -> new DeferredSpawnEggItem(FairySpellbook.CIRNO, 0xFFFFFF, 0xFFFFFF, new Item.Properties())
    );
-   public static final RegistryObject<Item> ARCANE_CANDY = ITEMS.register("arcane_candy", ArcaneCandyItem::new);
-   public static final RegistryObject<Item> ICE_FAIRY_ADVANCEMENT_ICON = ITEMS.register(
+   public static final DeferredHolder<Item, Item> ARCANE_CANDY = ITEMS.register("arcane_candy", ArcaneCandyItem::new);
+   public static final DeferredHolder<Item, Item> ICE_FAIRY_ADVANCEMENT_ICON = ITEMS.register(
       "ice_fairy_advancement_icon", () -> new Item(new Item.Properties())
    );
    public static final DeferredRegister<AbstractSpell> SPELLS = DeferredRegister.create(SpellRegistry.SPELL_REGISTRY_KEY, MOD_ID);
-   public static final RegistryObject<AbstractSpell> FAIRY_FEAST_SPELL = SPELLS.register("fairy_feast", FairyFeastSpell::new);
-   public static final RegistryObject<AbstractSpell> FAIRY_BLESSING_SPELL = SPELLS.register("fairy_blessing", FairyBlessingSpell::new);
-   public static final RegistryObject<AbstractSpell> LIFE_LINK_SPELL = SPELLS.register("life_link", FairyLifeLinkSpell::new);
-   public static final RegistryObject<AbstractSpell> LIVING_SONG_SPELL = SPELLS.register("living_song", FairyLivingSongSpell::new);
-   public static final RegistryObject<AbstractSpell> ICE_FAIRY_SPELL = SPELLS.register("ice_fairy", IceFairySpell::new);
-   public static final RegistryObject<AbstractSpell> PERFECT_FREEZE_SPELL = SPELLS.register(PerfectFreezeSpell.NAME, PerfectFreezeSpell::new);
+   public static final DeferredHolder<AbstractSpell, AbstractSpell> FAIRY_FEAST_SPELL = SPELLS.register("fairy_feast", FairyFeastSpell::new);
+   public static final DeferredHolder<AbstractSpell, AbstractSpell> FAIRY_BLESSING_SPELL = SPELLS.register("fairy_blessing", FairyBlessingSpell::new);
+   public static final DeferredHolder<AbstractSpell, AbstractSpell> LIFE_LINK_SPELL = SPELLS.register("life_link", FairyLifeLinkSpell::new);
+   public static final DeferredHolder<AbstractSpell, AbstractSpell> LIVING_SONG_SPELL = SPELLS.register("living_song", FairyLivingSongSpell::new);
+   public static final DeferredHolder<AbstractSpell, AbstractSpell> ICE_FAIRY_SPELL = SPELLS.register("ice_fairy", IceFairySpell::new);
+   public static final DeferredHolder<AbstractSpell, AbstractSpell> PERFECT_FREEZE_SPELL = SPELLS.register(PerfectFreezeSpell.NAME, PerfectFreezeSpell::new);
    public static final DeferredRegister<CreativeModeTab> CREATIVE_TABS = DeferredRegister.create(Registries.CREATIVE_MODE_TAB, "fairy_spellbook");
-   public static final RegistryObject<CreativeModeTab> FAIRY_TAB = CREATIVE_TABS.register(
+   public static final DeferredHolder<CreativeModeTab, CreativeModeTab> FAIRY_TAB = CREATIVE_TABS.register(
       "fairy_spellbook",
       () -> CreativeModeTab.builder()
          .title(Component.translatable("itemGroup.fairy_spellbook"))
@@ -114,19 +112,20 @@ public final class FairySpellbook {
             output.accept(CIRNO_SPAWN_EGG.get());
             output.accept(ARCANE_CANDY.get());
             SPELLS.getEntries().stream()
-               .map(RegistryObject::get)
+               .map(DeferredHolder::get)
                .sorted(Comparator.comparing(spell -> spell.getSchoolType().getId()))
                .forEach(spell -> acceptScroll(output, spell));
          })
          .build()
    );
-   public static final DeferredRegister<MobEffect> EFFECTS = DeferredRegister.create(ForgeRegistries.MOB_EFFECTS, MOD_ID);
-   public static final RegistryObject<MobEffect> FAIRY_BLESSING_EFFECT = EFFECTS.register("fairy_blessing", FairyBlessingEffect::new);
-   public static final RegistryObject<MobEffect> LIFE_LINK_EFFECT = EFFECTS.register("life_link", FairyLifeLinkEffect::new);
-   public static final RegistryObject<MobEffect> FROST_VULNERABILITY_EFFECT = EFFECTS.register("frost_vulnerability", FrostVulnerabilityEffect::new);
+   public static final DeferredRegister<MobEffect> EFFECTS = DeferredRegister.create(Registries.MOB_EFFECT, MOD_ID);
+   public static final DeferredHolder<MobEffect, MobEffect> FAIRY_BLESSING_EFFECT = EFFECTS.register("fairy_blessing", FairyBlessingEffect::new);
+   public static final DeferredHolder<MobEffect, MobEffect> LIFE_LINK_EFFECT = EFFECTS.register("life_link", FairyLifeLinkEffect::new);
+   public static final DeferredHolder<MobEffect, MobEffect> FROST_VULNERABILITY_EFFECT = EFFECTS.register("frost_vulnerability", FrostVulnerabilityEffect::new);
 
-   public FairySpellbook() {
-      IEventBus modBus = FMLJavaModLoadingContext.get().getModEventBus();
+   public FairySpellbook(IEventBus modBus, ModContainer container) {
+      ITEMS.addAlias(ResourceLocation.fromNamespaceAndPath(MOD_ID, "magic_fairy_candy"),
+         ResourceLocation.fromNamespaceAndPath(MOD_ID, "arcane_candy"));
       ENTITIES.register(modBus);
       MENUS.register(modBus);
       ITEMS.register(modBus);
@@ -138,11 +137,11 @@ public final class FairySpellbook {
       modBus.addListener(MaidAttributes::onEntityAttributeModification);
       modBus.addListener(this::onBuildCreativeTab);
       modBus.addListener(FairyConfig::onConfigChanged);
-      ModLoadingContext.get().registerConfig(Type.COMMON, FairyConfig.SPEC);
-      ModNetwork.register();
+      container.registerConfig(Type.COMMON, FairyConfig.SPEC);
+      modBus.addListener(ModNetwork::register);
    }
 
-   private static RegistryObject<SoundEvent> registerSound(String name) {
+   private static DeferredHolder<SoundEvent, SoundEvent> registerSound(String name) {
       return SOUNDS.register(name, () -> SoundEvent.createVariableRangeEvent(ResourceLocation.fromNamespaceAndPath(MOD_ID, name)));
    }
 
@@ -168,12 +167,12 @@ public final class FairySpellbook {
 
    private void onBuildCreativeTab(BuildCreativeModeTabContentsEvent event) {
       if (event.getTabKey() == CreativeModeTabs.TOOLS_AND_UTILITIES) {
-         event.accept(FAIRY_BOX);
-         event.accept(FAIRY_DISMISS_BOOK);
+         event.accept(FAIRY_BOX.get());
+         event.accept(FAIRY_DISMISS_BOOK.get());
       }
 
       if (event.getTabKey() == CreativeModeTabs.SPAWN_EGGS) {
-         event.accept(CIRNO_SPAWN_EGG);
+         event.accept(CIRNO_SPAWN_EGG.get());
       }
    }
 }

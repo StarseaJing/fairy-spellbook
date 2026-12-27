@@ -2,8 +2,7 @@
   "required": true,
   "minVersion": "0.8",
   "package": "cn.blockforge.generated.fairyspellbook.mixin",
-  "compatibilityLevel": "JAVA_17",
-  "refmap": "fairy_spellbook.refmap.json",
+  "compatibilityLevel": "JAVA_21",
   "mixins": [
     "FairyPreCastTargetMixin",
     "FairyIceTombMixin",

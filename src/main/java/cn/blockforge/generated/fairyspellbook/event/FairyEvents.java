@@ -22,7 +22,6 @@ import java.util.List;
 import java.util.UUID;
 import net.minecraft.ChatFormatting;
 import net.minecraft.core.particles.ParticleTypes;
-import net.minecraft.core.registries.Registries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.sounds.SoundEvents;
@@ -30,7 +29,6 @@ import net.minecraft.sounds.SoundSource;
 import net.minecraft.tags.DamageTypeTags;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.damagesource.DamageSource;
-import net.minecraft.world.effect.MobEffect;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.Entity;
@@ -45,25 +43,22 @@ import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.EntityHitResult;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
-import net.minecraftforge.event.entity.EntityJoinLevelEvent;
-import net.minecraftforge.event.entity.ProjectileImpactEvent;
-import net.minecraftforge.event.entity.living.LivingAttackEvent;
-import net.minecraftforge.event.entity.living.LivingChangeTargetEvent;
-import net.minecraftforge.event.entity.living.LivingDeathEvent;
-import net.minecraftforge.event.entity.living.LivingFallEvent;
-import net.minecraftforge.event.entity.living.LivingHurtEvent;
-import net.minecraftforge.event.entity.living.MobEffectEvent;
-import net.minecraftforge.event.entity.player.PlayerInteractEvent.EntityInteract;
-import net.minecraftforge.eventbus.api.Event;
-import net.minecraftforge.eventbus.api.EventPriority;
-import net.minecraftforge.eventbus.api.SubscribeEvent;
-import net.minecraftforge.fml.common.Mod.EventBusSubscriber;
-import net.minecraftforge.fml.common.Mod.EventBusSubscriber.Bus;
-import net.minecraftforge.registries.MissingMappingsEvent;
+import net.neoforged.neoforge.event.entity.EntityJoinLevelEvent;
+import net.neoforged.neoforge.event.entity.ProjectileImpactEvent;
+import net.neoforged.neoforge.event.entity.living.LivingIncomingDamageEvent;
+import net.neoforged.neoforge.event.entity.living.LivingChangeTargetEvent;
+import net.neoforged.neoforge.event.entity.living.LivingDeathEvent;
+import net.neoforged.neoforge.event.entity.living.LivingDamageEvent;
+import net.neoforged.neoforge.event.entity.living.LivingFallEvent;
+import net.neoforged.neoforge.event.entity.living.MobEffectEvent;
+import net.neoforged.neoforge.event.entity.player.PlayerInteractEvent.EntityInteract;
+import net.neoforged.bus.api.EventPriority;
+import net.neoforged.bus.api.SubscribeEvent;
+import net.neoforged.fml.common.EventBusSubscriber;
+import net.neoforged.neoforge.common.damagesource.DamageContainer;
 
 @EventBusSubscriber(
-   modid = "fairy_spellbook",
-   bus = Bus.FORGE
+   modid = "fairy_spellbook"
 )
 public final class FairyEvents {
    private static final EquipmentSlot[] ARMOR_SLOTS = new EquipmentSlot[]{EquipmentSlot.HEAD, EquipmentSlot.CHEST, EquipmentSlot.LEGS, EquipmentSlot.FEET};
@@ -76,15 +71,6 @@ public final class FairyEvents {
 
    public static boolean isTamingItem(ItemStack stack) {
       return stack.is(FairySpellbook.ARCANE_CANDY.get());
-   }
-
-   @SubscribeEvent
-   public static void onMissingMappings(MissingMappingsEvent event) {
-      for (MissingMappingsEvent.Mapping<net.minecraft.world.item.Item> mapping : event.getMappings(Registries.ITEM, FairySpellbook.MOD_ID)) {
-         if ("magic_fairy_candy".equals(mapping.getKey().getPath())) {
-            mapping.remap(FairySpellbook.ARCANE_CANDY.get());
-         }
-      }
    }
 
    @SubscribeEvent
@@ -192,8 +178,8 @@ public final class FairyEvents {
       }
    }
 
-   @SubscribeEvent
-   public static void onLivingAttack(LivingAttackEvent event) {
+   @SubscribeEvent(priority = EventPriority.HIGH)
+   public static void onLivingAttack(LivingIncomingDamageEvent event) {
       LivingEntity target = event.getEntity();
       if (!target.level().isClientSide) {
          DamageSource source = event.getSource();
@@ -216,7 +202,7 @@ public final class FairyEvents {
          }
 
          // 妖精的祝福：免疫坠落伤害。
-         if (target.hasEffect(FairySpellbook.FAIRY_BLESSING_EFFECT.get()) && source.is(DamageTypeTags.IS_FALL)) {
+         if (target.hasEffect(FairySpellbook.FAIRY_BLESSING_EFFECT) && source.is(DamageTypeTags.IS_FALL)) {
             event.setCanceled(true);
          }
       }
@@ -224,7 +210,7 @@ public final class FairyEvents {
 
    @SubscribeEvent
    public static void onLivingFall(LivingFallEvent event) {
-      if (event.getEntity().hasEffect(FairySpellbook.FAIRY_BLESSING_EFFECT.get())) {
+      if (event.getEntity().hasEffect(FairySpellbook.FAIRY_BLESSING_EFFECT)) {
          event.setCanceled(true);
       }
    }
@@ -236,7 +222,7 @@ public final class FairyEvents {
          return;
       }
 
-      if (!event.getEntity().hasEffect(FairySpellbook.FAIRY_BLESSING_EFFECT.get())) {
+      if (!event.getEntity().hasEffect(FairySpellbook.FAIRY_BLESSING_EFFECT)) {
          return;
       }
 
@@ -245,9 +231,9 @@ public final class FairyEvents {
          return;
       }
 
-      MobEffect effect = instance.getEffect();
+      var effect = instance.getEffect();
       if (effect == MobEffects.POISON || effect == MobEffects.WITHER) {
-         event.setResult(Event.Result.DENY);
+         event.setResult(MobEffectEvent.Applicable.Result.DO_NOT_APPLY);
       }
    }
 
@@ -266,19 +252,19 @@ public final class FairyEvents {
       if (hitEntity instanceof TamableFairyEntity fairy) {
          DamageSource source = fairy.damageSources().indirectMagic(event.getProjectile(), event.getProjectile().getOwner());
          if (tryDodgeFairyAttack(fairy, source)) {
-            event.setImpactResult(ProjectileImpactEvent.ImpactResult.SKIP_ENTITY);
+            event.setCanceled(true);
             return;
          }
       }
 
       if (hitEntity instanceof LivingEntity living && tryDeflectByBlessing(living, event.getProjectile())) {
-         event.setImpactResult(ProjectileImpactEvent.ImpactResult.SKIP_ENTITY);
+         event.setCanceled(true);
       }
    }
 
    /** 妖精的祝福：按等级概率把射向目标的弹射物弹开。 */
    private static boolean tryDeflectByBlessing(LivingEntity target, Projectile projectile) {
-      MobEffectInstance blessing = target.getEffect(FairySpellbook.FAIRY_BLESSING_EFFECT.get());
+      MobEffectInstance blessing = target.getEffect(FairySpellbook.FAIRY_BLESSING_EFFECT);
       if (blessing == null) {
          return false;
       }
@@ -339,15 +325,15 @@ public final class FairyEvents {
    }
 
    private static boolean tryDodgeFairyAttack(TamableFairyEntity fairy, DamageSource source) {
-      if (fairy.hasEffect(MobEffectRegistry.EVASION.get()) && EvasionEffect.doEffect(fairy, source)) {
+      if (fairy.hasEffect(MobEffectRegistry.EVASION) && EvasionEffect.doEffect(fairy, source)) {
          return true;
       }
 
-      return fairy.hasEffect(MobEffectRegistry.ABYSSAL_SHROUD.get()) && AbyssalShroudEffect.doEffect(fairy, source);
+      return fairy.hasEffect(MobEffectRegistry.ABYSSAL_SHROUD) && AbyssalShroudEffect.doEffect(fairy, source);
    }
 
    @SubscribeEvent
-   public static void onLivingHurt(LivingHurtEvent event) {
+   public static void onWildFairyHurt(LivingDamageEvent.Pre event) {
       if (event.getEntity() instanceof EntityFairy wildFairy
          && !wildFairy.level().isClientSide
          && event.getSource().getEntity() instanceof Player attacker
@@ -355,20 +341,18 @@ public final class FairyEvents {
          // 玩家主动打正在被安抚的野生妖精：记仇，让她还手
          FairyPacifyGoal.provoke(wildFairy, attacker);
       }
+   }
 
-      if (!(event.getEntity() instanceof TamableFairyEntity fairy) || fairy.level().isClientSide) {
-         return;
-      }
-
-      if (fairy instanceof CirnoEntity && isMaidFairyDamage(event.getSource())) {
-         event.setAmount(event.getAmount() * CIRNO_FAIRY_DAMAGE_MULTIPLIER);
+   public static void onFairyHurt(TamableFairyEntity fairy, DamageContainer damage) {
+      if (fairy instanceof CirnoEntity && isMaidFairyDamage(damage.getSource())) {
+         damage.setNewDamage(damage.getNewDamage() * CIRNO_FAIRY_DAMAGE_MULTIPLIER);
       }
 
       // 生命联结：和其他同主人、同样带有生命联结buff的女仆妖精平均分摊这次伤害。
-      shareLifeLinkDamage(event, fairy);
+      shareLifeLinkDamage(damage, fairy);
 
       if (!FairySuppressionZone.suppresses(fairy)) {
-         if (event.getSource().getEntity() instanceof LivingEntity living
+         if (damage.getSource().getEntity() instanceof LivingEntity living
             && living != fairy
             && FairyHelper.isCombatAlive(living)
             && !FairyHelper.isAlly(fairy, living)
@@ -395,12 +379,12 @@ public final class FairyEvents {
    }
 
    /** 生命联结：把一只妖精受到的伤害平均分给同主人、同样带有该buff的其他女仆妖精。 */
-   private static void shareLifeLinkDamage(LivingHurtEvent event, TamableFairyEntity fairy) {
+   private static void shareLifeLinkDamage(DamageContainer damage, TamableFairyEntity fairy) {
       if (lifeLinkSharing) {
          return;
       }
 
-      if (!fairy.isTame() || fairy.getOwnerUUID() == null || !fairy.hasEffect(FairySpellbook.LIFE_LINK_EFFECT.get())) {
+      if (!fairy.isTame() || fairy.getOwnerUUID() == null || !fairy.hasEffect(FairySpellbook.LIFE_LINK_EFFECT)) {
          return;
       }
 
@@ -408,7 +392,7 @@ public final class FairyEvents {
          return;
       }
 
-      float amount = event.getAmount();
+      float amount = damage.getNewDamage();
       if (amount <= 0.0F) {
          return;
       }
@@ -422,7 +406,7 @@ public final class FairyEvents {
             && other.isAlive()
             && other.isTame()
             && ownerId.equals(other.getOwnerUUID())
-            && other.hasEffect(FairySpellbook.LIFE_LINK_EFFECT.get())) {
+            && other.hasEffect(FairySpellbook.LIFE_LINK_EFFECT)) {
             sharers.add(other);
          }
       }
@@ -432,7 +416,7 @@ public final class FairyEvents {
       }
 
       float share = amount / (float)(sharers.size() + 1);
-      event.setAmount(share);
+      damage.setNewDamage(share);
 
       lifeLinkSharing = true;
       try {
@@ -463,11 +447,11 @@ public final class FairyEvents {
    @SubscribeEvent
    public static void onChangeTarget(LivingChangeTargetEvent event) {
       LivingEntity attacker = event.getEntity();
-      LivingEntity newTarget = event.getNewTarget();
+      LivingEntity newTarget = event.getNewAboutToBeSetTarget();
       if (newTarget != null) {
          // 正在唱「生灵颂歌」的女仆妖精：打断其他生物对她的仇恨。
          if (newTarget instanceof TamableFairyEntity singingFairy && singingFairy.isSinging()) {
-            event.setNewTarget(null);
+            event.setNewAboutToBeSetTarget(null);
             event.setCanceled(true);
             return;
          }
@@ -475,7 +459,7 @@ public final class FairyEvents {
          if (attacker instanceof EntityFairy wildFairy && !wildFairy.level().isClientSide) {
             boolean targetIsProvoker = newTarget instanceof Player player && FairyPacifyGoal.isProvoked(wildFairy, player);
             if (!targetIsProvoker && FairyPacifyGoal.isPacified(wildFairy)) {
-               event.setNewTarget(null);
+               event.setNewAboutToBeSetTarget(null);
                event.setCanceled(true);
                return;
             }
@@ -483,7 +467,7 @@ public final class FairyEvents {
 
          if (attacker instanceof TamableFairyEntity fairy && fairy.isTame()) {
             if (FairyHelper.isAlly(fairy, newTarget)) {
-               event.setNewTarget(null);
+               event.setNewAboutToBeSetTarget(null);
                event.setCanceled(true);
             }
 
@@ -493,7 +477,7 @@ public final class FairyEvents {
          // 无主（被解雇）的妖精也不把创造模式玩家当敌人。
          if (attacker instanceof TamableFairyEntity && !attacker.level().isClientSide
             && newTarget instanceof Player creative && creative.isCreative()) {
-            event.setNewTarget(null);
+            event.setNewAboutToBeSetTarget(null);
             event.setCanceled(true);
             return;
          }
@@ -501,7 +485,7 @@ public final class FairyEvents {
          if (newTarget instanceof TamableFairyEntity fairy && fairy.isTame()) {
             boolean friendlyAttacker = FairyHelper.isAlly(fairy, attacker) || attacker instanceof AbstractGolem && attacker.getLastHurtByMob() != fairy;
             if (friendlyAttacker) {
-               event.setNewTarget(null);
+               event.setNewAboutToBeSetTarget(null);
                event.setCanceled(true);
             }
          }

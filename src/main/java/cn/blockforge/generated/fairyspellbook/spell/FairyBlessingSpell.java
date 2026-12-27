@@ -173,7 +173,7 @@ public class FairyBlessingSpell extends AbstractSpell {
             int amplifier = Math.max(0, Math.min(MAX_LEVEL - 1, spellLevel - 1));
             target.addEffect(
                new MobEffectInstance(
-                  FairySpellbook.FAIRY_BLESSING_EFFECT.get(),
+                  FairySpellbook.FAIRY_BLESSING_EFFECT,
                   FairyBlessingEffect.DURATION_TICKS,
                   amplifier,
                   false,

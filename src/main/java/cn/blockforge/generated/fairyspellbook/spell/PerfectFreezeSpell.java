@@ -24,7 +24,7 @@ import io.redspace.ironsspellbooks.network.particles.ShockwaveParticlesPacket;
 import io.redspace.ironsspellbooks.particle.BlastwaveParticleOptions;
 import io.redspace.ironsspellbooks.registries.ParticleRegistry;
 import io.redspace.ironsspellbooks.registries.SoundRegistry;
-import io.redspace.ironsspellbooks.setup.PacketDistributor;
+import net.neoforged.neoforge.network.PacketDistributor;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -44,10 +44,10 @@ import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.Vec3;
-import net.minecraftforge.event.TickEvent;
-import net.minecraftforge.event.level.LevelEvent;
-import net.minecraftforge.eventbus.api.SubscribeEvent;
-import net.minecraftforge.fml.common.Mod.EventBusSubscriber;
+import net.neoforged.neoforge.event.tick.LevelTickEvent;
+import net.neoforged.neoforge.event.level.LevelEvent;
+import net.neoforged.bus.api.SubscribeEvent;
+import net.neoforged.fml.common.EventBusSubscriber;
 
 @EventBusSubscriber(modid = FairySpellbook.MOD_ID)
 public class PerfectFreezeSpell extends AbstractSpell {
@@ -196,7 +196,7 @@ public class PerfectFreezeSpell extends AbstractSpell {
       for (LivingEntity target : level.getEntitiesOfClass(LivingEntity.class, caster.getBoundingBox().inflate(RADIUS),
          candidate -> candidate.distanceToSqr(center) <= RADIUS * RADIUS && FairyHelper.isCombatAlive(candidate) && canAffect(caster, candidate))) {
          if (DamageSources.applyDamage(target, damage, this.getDamageSource(caster).indirect()) && FairyHelper.isCombatAlive(target)) {
-            target.addEffect(new MobEffectInstance(FairySpellbook.FROST_VULNERABILITY_EFFECT.get(), VULNERABILITY_TICKS, amplifier), caster);
+            target.addEffect(new MobEffectInstance(FairySpellbook.FROST_VULNERABILITY_EFFECT, VULNERABILITY_TICKS, amplifier), caster);
             FairyIceTomb.freeze(serverLevel, target, true);
          }
       }
@@ -217,8 +217,8 @@ public class PerfectFreezeSpell extends AbstractSpell {
    }
 
    @SubscribeEvent
-   public static void onLevelTick(TickEvent.LevelTickEvent event) {
-      if (event.phase != TickEvent.Phase.END || !(event.level instanceof ServerLevel level)) {
+   public static void onLevelTick(LevelTickEvent.Post event) {
+      if (!(event.getLevel() instanceof ServerLevel level)) {
          return;
       }
       List<FreezeRelease> releases = ACTIVE_RELEASES.get(level);

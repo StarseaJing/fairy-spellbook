@@ -1,7 +1,6 @@
 package cn.blockforge.generated.fairyspellbook.item;
 
 import java.util.List;
-import javax.annotation.Nullable;
 import net.minecraft.ChatFormatting;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.item.Item;
@@ -19,7 +18,7 @@ public class FairyDismissBookItem extends Item {
    }
 
    @Override
-   public void appendHoverText(ItemStack stack, @Nullable Level level, List<Component> tooltip, TooltipFlag flag) {
+   public void appendHoverText(ItemStack stack, TooltipContext context, List<Component> tooltip, TooltipFlag flag) {
       tooltip.add(Component.translatable("tooltip.fairy_spellbook.fairy_dismiss_book.hint1").withStyle(ChatFormatting.GRAY));
       tooltip.add(Component.translatable("tooltip.fairy_spellbook.fairy_dismiss_book.hint2").withStyle(ChatFormatting.DARK_GRAY));
    }

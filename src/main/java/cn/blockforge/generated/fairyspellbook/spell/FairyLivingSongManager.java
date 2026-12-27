@@ -2,7 +2,6 @@ package cn.blockforge.generated.fairyspellbook.spell;
 
 import cn.blockforge.generated.fairyspellbook.data.FairyState;
 import cn.blockforge.generated.fairyspellbook.entity.TamableFairyEntity;
-import cn.blockforge.generated.fairyspellbook.network.ModNetwork;
 import cn.blockforge.generated.fairyspellbook.network.SongMusicPacket;
 import io.redspace.ironsspellbooks.api.item.IScroll;
 import io.redspace.ironsspellbooks.api.registry.AttributeRegistry;
@@ -16,6 +15,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -33,7 +33,7 @@ import net.minecraft.world.entity.ai.attributes.AttributeModifier;
 import net.minecraft.world.entity.ai.attributes.AttributeModifier.Operation;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.item.ItemStack;
-import net.minecraftforge.network.PacketDistributor;
+import net.neoforged.neoforge.network.PacketDistributor;
 
 /**
  * 「生灵颂歌」的服务端逻辑：记录每个玩家的歌唱会话，并随当前歌唱妖精数量动态维护以下效果。
@@ -62,8 +62,8 @@ public final class FairyLivingSongManager {
    private static final double[] COOLDOWN_REDUCTION_PER_FAIRY = {0.05, 0.10, 0.15};
    /** 歌唱期间每只妖精每秒恢复的生命值，所有等级相同。 */
    public static final double HEAL_PER_FAIRY = 1.0;
-   private static final UUID MANA_REGEN_UUID = UUID.fromString("7d1a0c33-5a44-4f7b-9a3c-2f8e6b1d4c55");
-   private static final UUID COOLDOWN_REDUCTION_UUID = UUID.fromString("b2f4e8d1-9c37-4a5b-8e60-1d2c3a4b5c6d");
+   private static final ResourceLocation MANA_REGEN_ID = ResourceLocation.fromNamespaceAndPath("fairy_spellbook", "living_song_mana_regen");
+   private static final ResourceLocation COOLDOWN_REDUCTION_ID = ResourceLocation.fromNamespaceAndPath("fairy_spellbook", "living_song_cooldown_reduction");
    private static final Map<UUID, SongSession> SESSIONS = new HashMap<>();
 
    private FairyLivingSongManager() {
@@ -465,26 +465,26 @@ public final class FairyLivingSongManager {
    }
 
    private static void updateSpellAttributes(LivingEntity target, int spellLevel, int count) {
-      updateSpellAttributes(target.getAttribute(AttributeRegistry.MANA_REGEN.get()),
-         target.getAttribute(AttributeRegistry.COOLDOWN_REDUCTION.get()), spellLevel, count);
+      updateSpellAttributes(target.getAttribute(AttributeRegistry.MANA_REGEN),
+         target.getAttribute(AttributeRegistry.COOLDOWN_REDUCTION), spellLevel, count);
    }
 
    /** 玩家和女仆共用相同的瞬时修饰器；数量归零仅撤销本次歌唱的加成。 */
    static void updateSpellAttributes(AttributeInstance mana, AttributeInstance cooldown, int spellLevel, int count) {
-      updateModifier(mana, MANA_REGEN_UUID, "fairy_living_song_mana_regen",
-         manaRegenPerFairy(spellLevel) * count, Operation.MULTIPLY_TOTAL);
-      updateModifier(cooldown, COOLDOWN_REDUCTION_UUID, "fairy_living_song_cooldown_reduction",
-         cooldownReductionPerFairy(spellLevel) * count, Operation.ADDITION);
+      updateModifier(mana, MANA_REGEN_ID,
+         manaRegenPerFairy(spellLevel) * count, Operation.ADD_MULTIPLIED_TOTAL);
+      updateModifier(cooldown, COOLDOWN_REDUCTION_ID,
+         cooldownReductionPerFairy(spellLevel) * count, Operation.ADD_VALUE);
    }
 
-   private static void updateModifier(AttributeInstance instance, UUID id, String name, double amount, Operation operation) {
+   private static void updateModifier(AttributeInstance instance, ResourceLocation id, double amount, Operation operation) {
       if (instance == null) return;
       AttributeModifier current = instance.getModifier(id);
       if (current != null) {
-         if (current.getAmount() == amount && current.getOperation() == operation) return;
+         if (current.amount() == amount && current.operation() == operation) return;
          instance.removeModifier(id);
       }
-      if (amount > 0) instance.addTransientModifier(new AttributeModifier(id, name, amount, operation));
+      if (amount > 0) instance.addTransientModifier(new AttributeModifier(id, amount, operation));
    }
 
    private static void applyNightVision(ServerPlayer player, SongSession session) {
@@ -533,14 +533,14 @@ public final class FairyLivingSongManager {
                continue;
             }
 
-            ModNetwork.CHANNEL.send(PacketDistributor.PLAYER.with(() -> target), new SongMusicPacket(true));
+            PacketDistributor.sendToPlayer(target, new SongMusicPacket(true));
             session.listeners.add(target.getUUID());
          }
       } else {
          for (UUID id : session.listeners) {
             ServerPlayer target = level.getServer().getPlayerList().getPlayer(id);
             if (target != null) {
-               ModNetwork.CHANNEL.send(PacketDistributor.PLAYER.with(() -> target), new SongMusicPacket(false));
+               PacketDistributor.sendToPlayer(target, new SongMusicPacket(false));
             }
          }
 

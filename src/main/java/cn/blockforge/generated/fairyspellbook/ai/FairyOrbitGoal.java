@@ -74,12 +74,10 @@ public class FairyOrbitGoal extends Goal {
          long now = this.fairy.level().getGameTime();
          this.faceTarget(target);
          this.fairy.getLookControl().setLookAt(target, 30.0F, 30.0F);
-         if (this.fairy instanceof CirnoEntity cirno && cirno.isChantingPerfectFreeze()) {
-            this.stopMoving();
-            return;
-         }
          double distance = (double)this.fairy.distanceTo(target);
-         this.tryNativeAttack(target, distance);
+         if (!(this.fairy instanceof CirnoEntity cirno && cirno.isChantingPerfectFreeze())) {
+            this.tryNativeAttack(target, distance);
+         }
          if (state.getStance(now) == 1) {
             this.flyToward(target, dashSpeed());
          } else if (state.getStance(now) == 2) {

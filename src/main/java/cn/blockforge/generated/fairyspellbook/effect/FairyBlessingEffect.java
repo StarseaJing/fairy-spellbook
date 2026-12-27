@@ -23,14 +23,14 @@ public class FairyBlessingEffect extends MobEffect {
 
    /** 每 tick 都需要处理：解毒、清坠落距离、回血倒计时和绿色粒子。 */
    @Override
-   public boolean isDurationEffectTick(int duration, int amplifier) {
+   public boolean shouldApplyEffectTickThisTick(int duration, int amplifier) {
       return true;
    }
 
    @Override
-   public void applyEffectTick(LivingEntity entity, int amplifier) {
+   public boolean applyEffectTick(LivingEntity entity, int amplifier) {
       if (!(entity.level() instanceof ServerLevel serverLevel)) {
-         return;
+         return false;
       }
 
       // 免疫中毒和凋零：把身上已有的中毒、凋零清掉。
@@ -64,6 +64,7 @@ public class FairyBlessingEffect extends MobEffect {
             0.0
          );
       }
+      return true;
    }
 
    /** 弹射物偏转到目标身上的概率：1 级 30%，每级 +10%，最高 70%。 */

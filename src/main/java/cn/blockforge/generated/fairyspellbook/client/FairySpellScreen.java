@@ -4,7 +4,7 @@ import cn.blockforge.generated.fairyspellbook.data.FairyState;
 import cn.blockforge.generated.fairyspellbook.menu.FairySpellMenu;
 import cn.blockforge.generated.fairyspellbook.network.FairySettingPacket;
 import cn.blockforge.generated.fairyspellbook.network.FairyNamePacket;
-import cn.blockforge.generated.fairyspellbook.network.ModNetwork;
+import net.neoforged.neoforge.network.PacketDistributor;
 import cn.blockforge.generated.fairyspellbook.network.SlotModePacket;
 import java.util.ArrayList;
 import java.util.List;
@@ -28,15 +28,6 @@ public class FairySpellScreen extends AbstractContainerScreen<FairySpellMenu> {
    private static final ResourceLocation STAT_BAR = ResourceLocation.fromNamespaceAndPath("fairy_spellbook", "textures/gui/stat_bar.png");
    private static final ResourceLocation STAT_HEALTH_FILL = ResourceLocation.fromNamespaceAndPath("fairy_spellbook", "textures/gui/stat_health_fill.png");
    private static final ResourceLocation STAT_ARMOR_FILL = ResourceLocation.fromNamespaceAndPath("fairy_spellbook", "textures/gui/stat_armor_fill.png");
-   private static final ResourceLocation ORIGINAL_ICONS = ResourceLocation.fromNamespaceAndPath("minecraft", "textures/gui/icons.png");
-   private static final int ORIGINAL_ICON_SIZE = 9;
-   // 原版心形要先画黑色底图（16,0），再叠上红色心形（52,0），才是熟悉的红心图标
-   private static final int HEART_CONTAINER_U = 16;
-   private static final int HEART_ICON_U = 52;
-   private static final int HEART_ICON_V = 0;
-   private static final int ARMOR_ICON_U = 34;
-   private static final int ARMOR_ICON_V = 9;
-   private static final int ORIGINAL_ICONS_SIZE = 256;
    private static final int COOLDOWN_OVERLAY_COLOR = 0x99000000;
    private static final float MODE_TEXT_SCALE = 0.75F;
    private static final int TEXTURE_WIDTH = 208;
@@ -142,7 +133,7 @@ public class FairySpellScreen extends AbstractContainerScreen<FairySpellMenu> {
    private void cycleMode(int slot) {
       int next = (((FairySpellMenu)this.menu).getSlotMode(slot) + 1) % FairyState.modeCount(slot);
       ((FairySpellMenu)this.menu).setSlotMode(slot, next);
-      ModNetwork.CHANNEL.sendToServer(new SlotModePacket(slot, next));
+      PacketDistributor.sendToServer(new SlotModePacket(slot, next));
 
       for (FairySpellScreen.ModeButton button : this.modeButtons) {
          if (button.slot == slot) {
@@ -154,7 +145,7 @@ public class FairySpellScreen extends AbstractContainerScreen<FairySpellMenu> {
    private void onToggleAutoAttack() {
       boolean next = !((FairySpellMenu)this.menu).isAutoAttack();
       ((FairySpellMenu)this.menu).setAutoAttack(next);
-      ModNetwork.CHANNEL.sendToServer(new FairySettingPacket(FairySettingPacket.SETTING_AUTO_ATTACK, next ? 1 : 0));
+      PacketDistributor.sendToServer(new FairySettingPacket(FairySettingPacket.SETTING_AUTO_ATTACK, next ? 1 : 0));
       if (this.autoAttackButton != null) {
          this.autoAttackButton.refresh();
       }
@@ -163,7 +154,7 @@ public class FairySpellScreen extends AbstractContainerScreen<FairySpellMenu> {
    private void onToggleBarrage() {
       boolean next = !((FairySpellMenu)this.menu).isBarrageAttack();
       ((FairySpellMenu)this.menu).setBarrageAttack(next);
-      ModNetwork.CHANNEL.sendToServer(new FairySettingPacket(FairySettingPacket.SETTING_BARRAGE_ATTACK, next ? 1 : 0));
+      PacketDistributor.sendToServer(new FairySettingPacket(FairySettingPacket.SETTING_BARRAGE_ATTACK, next ? 1 : 0));
       if (this.barrageButton != null) {
          this.barrageButton.refresh();
       }
@@ -182,7 +173,7 @@ public class FairySpellScreen extends AbstractContainerScreen<FairySpellMenu> {
          this.wanderBox.setValue(String.valueOf(value));
          if (value != ((FairySpellMenu)this.menu).getWanderRadius()) {
             ((FairySpellMenu)this.menu).setWanderRadius(value);
-            ModNetwork.CHANNEL.sendToServer(new FairySettingPacket(FairySettingPacket.SETTING_WANDER_RADIUS, value));
+            PacketDistributor.sendToServer(new FairySettingPacket(FairySettingPacket.SETTING_WANDER_RADIUS, value));
          }
       }
    }
@@ -193,7 +184,7 @@ public class FairySpellScreen extends AbstractContainerScreen<FairySpellMenu> {
          this.nameBox.setVisible(true);
          this.nameBox.setFocused(true);
          this.setFocused(this.nameBox);
-         this.nameBox.moveCursorToEnd();
+         this.nameBox.moveCursorToEnd(false);
          this.nameBox.setHighlightPos(0);
       }
    }
@@ -210,7 +201,7 @@ public class FairySpellScreen extends AbstractContainerScreen<FairySpellMenu> {
          this.nameBox.setFocused(false);
          if (!value.equals(((FairySpellMenu)this.menu).getFairyName())) {
             ((FairySpellMenu)this.menu).setFairyName(value);
-            ModNetwork.CHANNEL.sendToServer(new FairyNamePacket(value));
+            PacketDistributor.sendToServer(new FairyNamePacket(value));
          }
       }
    }
@@ -307,7 +298,6 @@ public class FairySpellScreen extends AbstractContainerScreen<FairySpellMenu> {
    }
 
    public void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
-      this.renderBackground(graphics);
       super.render(graphics, mouseX, mouseY, partialTick);
       this.renderCooldownOverlays(graphics);
       int labelColor = 4210752;
@@ -420,13 +410,15 @@ public class FairySpellScreen extends AbstractContainerScreen<FairySpellMenu> {
 
       float healthRatio = Math.max(0.0F, Math.min(1.0F, health / maxHealth));
       this.drawStatBar(graphics, HEALTH_BAR_Y, healthRatio, STAT_HEALTH_FILL);
-      // 先铺黑色心形底，再盖红色心形，免得心形变成黑块
-      this.drawStatIcon(graphics, HEALTH_BAR_Y, HEART_CONTAINER_U, HEART_ICON_V);
-      this.drawStatIconAndValue(graphics, HEALTH_BAR_Y, HEART_ICON_U, HEART_ICON_V, Math.round(health), color);
+      int iconX = this.leftPos + STAT_ICON_X;
+      int iconTop = this.topPos + (STAT_BAR_HEIGHT - FairyStatIcons.SIZE) / 2;
+      FairyStatIcons.drawHeart(graphics, iconX, iconTop + HEALTH_BAR_Y);
+      this.drawStatValue(graphics, HEALTH_BAR_Y, Math.round(health), color);
       float armor = Math.max(0.0F, menu.getFairyArmor());
       float armorRatio = Math.max(0.0F, Math.min(1.0F, armor / 20.0F));
       this.drawStatBar(graphics, ARMOR_BAR_Y, armorRatio, STAT_ARMOR_FILL);
-      this.drawStatIconAndValue(graphics, ARMOR_BAR_Y, ARMOR_ICON_U, ARMOR_ICON_V, Math.round(armor), color);
+      FairyStatIcons.drawArmor(graphics, iconX, iconTop + ARMOR_BAR_Y);
+      this.drawStatValue(graphics, ARMOR_BAR_Y, Math.round(armor), color);
    }
 
    /** 车万女仆风格的状态条：先画空槽贴图，再按比例把对应颜色的五行渐变填进槽里。 */
@@ -450,26 +442,8 @@ public class FairySpellScreen extends AbstractContainerScreen<FairySpellMenu> {
       }
    }
 
-   /** 只画原版图标本体（心形或胸甲），不画数值。 */
-   private void drawStatIcon(GuiGraphics graphics, int barY, int iconU, int iconV) {
-      int iconX = this.leftPos + STAT_ICON_X;
-      int iconY = this.topPos + barY + (STAT_BAR_HEIGHT - ORIGINAL_ICON_SIZE) / 2;
-      graphics.blit(
-         ORIGINAL_ICONS,
-         iconX,
-         iconY,
-         (float)iconU,
-         (float)iconV,
-         ORIGINAL_ICON_SIZE,
-         ORIGINAL_ICON_SIZE,
-         ORIGINAL_ICONS_SIZE,
-         ORIGINAL_ICONS_SIZE
-      );
-   }
-
-   /** 状态条右边的原版图标（心形/胸甲）和当前数值，数值太长时自动缩小以免压到右侧文字。 */
-   private void drawStatIconAndValue(GuiGraphics graphics, int barY, int iconU, int iconV, int value, int color) {
-      this.drawStatIcon(graphics, barY, iconU, iconV);
+   /** 数值太长时自动缩小，以免压到右侧文字。 */
+   private void drawStatValue(GuiGraphics graphics, int barY, int value, int color) {
       String text = String.valueOf(value);
       int textWidth = this.font.width(text);
       float scale = STAT_VALUE_SCALE;
@@ -601,7 +575,7 @@ public class FairySpellScreen extends AbstractContainerScreen<FairySpellMenu> {
 
       public void onClick(double mouseX, double mouseY) {
          super.onClick(mouseX, mouseY);
-         this.moveCursorToEnd();
+         this.moveCursorToEnd(false);
          this.setHighlightPos(0);
       }
    }
@@ -650,7 +624,7 @@ public class FairySpellScreen extends AbstractContainerScreen<FairySpellMenu> {
 
       public void onClick(double mouseX, double mouseY) {
          super.onClick(mouseX, mouseY);
-         this.moveCursorToEnd();
+         this.moveCursorToEnd(false);
          this.setHighlightPos(0);
       }
    }

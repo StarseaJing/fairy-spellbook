@@ -219,10 +219,10 @@ public class TamableFairyModelWrapper extends EntityModel<TamableFairyEntity> {
       }
    }
 
-   public void renderToBuffer(PoseStack poseStack, VertexConsumer buffer, int packedLight, int packedOverlay, float red, float green, float blue, float alpha) {
+   public void renderToBuffer(PoseStack poseStack, VertexConsumer buffer, int packedLight, int packedOverlay, int color) {
       SimpleBedrockModel<?> delegate = this.resolveDelegate();
       if (delegate != null) {
-         delegate.renderToBuffer(poseStack, buffer, packedLight, packedOverlay, red, green, blue, alpha);
+         delegate.renderToBuffer(poseStack, buffer, packedLight, packedOverlay, color);
       }
    }
 }

@@ -1,7 +1,7 @@
 package cn.blockforge.generated.fairyspellbook.data;
 
 import cn.blockforge.generated.fairyspellbook.FairySpellbook;
-import net.minecraft.advancements.Advancement;
+import net.minecraft.advancements.AdvancementHolder;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.player.Player;
@@ -15,7 +15,7 @@ public final class FairyAdvancements {
 
    public static void award(Player player, ResourceLocation id) {
       if (player instanceof ServerPlayer serverPlayer) {
-         Advancement advancement = serverPlayer.server.getAdvancements().getAdvancement(id);
+         AdvancementHolder advancement = serverPlayer.server.getAdvancements().get(id);
          if (advancement != null) {
             serverPlayer.getAdvancements().award(advancement, "completed");
          }

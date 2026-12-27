@@ -38,6 +38,7 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.Vec3;
+import net.minecraft.world.entity.MoverType;
 
 /**
  * 琪露诺：有别于女仆妖精的中立妖精。
@@ -159,13 +160,11 @@ public class CirnoEntity extends TamableFairyEntity {
    }
 
    @Override
-   public void travel(Vec3 movement) {
-      if (!this.level().isClientSide && this.isChantingPerfectFreeze()) {
-         this.getNavigation().stop();
-         this.setDeltaMovement(Vec3.ZERO);
-         return;
+   public void move(MoverType type, Vec3 movement) {
+      if (type == MoverType.SELF && !this.level().isClientSide && this.isChantingPerfectFreeze()) {
+         movement = movement.scale(0.5);
       }
-      super.travel(movement);
+      super.move(type, movement);
    }
 
    @Nullable
@@ -226,8 +225,8 @@ public class CirnoEntity extends TamableFairyEntity {
          .add(Attributes.ATTACK_DAMAGE, 1.5)
          .add(Attributes.ARMOR, BASE_ARMOR)
          .add(Attributes.FLYING_SPEED, 0.4)
-         .add(AttributeRegistry.ICE_SPELL_POWER.get(), ICE_SPELL_POWER)
-         .add(AttributeRegistry.ICE_MAGIC_RESIST.get(), ICE_MAGIC_RESIST);
+         .add(AttributeRegistry.ICE_SPELL_POWER, ICE_SPELL_POWER)
+         .add(AttributeRegistry.ICE_MAGIC_RESIST, ICE_MAGIC_RESIST);
    }
 
    /** 固定技能组里指定法术的专属连发：冰锥 3~6 连发（间隔 0.25 秒）、霜步 2~3 连发（间隔 0.5 秒）。 */
@@ -268,8 +267,8 @@ public class CirnoEntity extends TamableFairyEntity {
 
    /** 死亡掉落：2~3 个冰霜符文、3~6 个雪球、4~8 个力量点。 */
    @Override
-   protected void dropCustomDeathLoot(DamageSource source, int looting, boolean recentlyHit) {
-      super.dropCustomDeathLoot(source, looting, recentlyHit);
+   protected void dropCustomDeathLoot(ServerLevel level, DamageSource source, boolean recentlyHit) {
+      super.dropCustomDeathLoot(level, source, recentlyHit);
       if (this.level().isClientSide || this.isSummonedFairy()) {
          return;
       }

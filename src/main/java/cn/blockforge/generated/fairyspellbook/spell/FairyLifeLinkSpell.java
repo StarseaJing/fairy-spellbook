@@ -109,7 +109,7 @@ public class FairyLifeLinkSpell extends AbstractSpell {
       // 女仆不要在附近没有己方妖精时空放，也不要反复刷新仍在生效的联结。
       return !(caster instanceof EntityMaid) || !(level instanceof ServerLevel serverLevel)
          || !serverLevel.getEntitiesOfClass(TamableFairyEntity.class, caster.getBoundingBox().inflate(RADIUS),
-            fairy -> isLinkedTarget(fairy, caster, owner) && !fairy.hasEffect(FairySpellbook.LIFE_LINK_EFFECT.get())).isEmpty();
+            fairy -> isLinkedTarget(fairy, caster, owner) && !fairy.hasEffect(FairySpellbook.LIFE_LINK_EFFECT)).isEmpty();
    }
 
    /** 和 Fortify 一样：吟唱一开始就在脚下生成作用范围的圆环。 */
@@ -139,7 +139,7 @@ public class FairyLifeLinkSpell extends AbstractSpell {
          for (TamableFairyEntity fairy : fairies) {
             fairy.addEffect(
                new MobEffectInstance(
-                  FairySpellbook.LIFE_LINK_EFFECT.get(),
+                  FairySpellbook.LIFE_LINK_EFFECT,
                   FairyLifeLinkEffect.DURATION_TICKS,
                   0,
                   false,

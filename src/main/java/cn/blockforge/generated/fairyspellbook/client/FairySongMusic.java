@@ -6,16 +6,16 @@ import net.minecraft.client.resources.sounds.SoundInstance;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.sounds.SoundEvent;
 import net.minecraft.sounds.SoundSource;
-import net.minecraftforge.api.distmarker.Dist;
-import net.minecraftforge.event.TickEvent;
-import net.minecraftforge.eventbus.api.SubscribeEvent;
-import net.minecraftforge.fml.common.Mod.EventBusSubscriber;
+import net.neoforged.api.distmarker.Dist;
+import net.neoforged.neoforge.client.event.ClientTickEvent;
+import net.neoforged.bus.api.SubscribeEvent;
+import net.neoforged.fml.common.EventBusSubscriber;
 
 /**
  * 客户端播放「生灵颂歌」的音乐 fairy_sing01.ogg：
  * 歌在唱的时候把游戏原本的背景音乐压掉（每 tick 调一次 stopPlaying），歌唱结束时停掉这首音乐。
  */
-@EventBusSubscriber(modid = "fairy_spellbook", bus = EventBusSubscriber.Bus.FORGE, value = Dist.CLIENT)
+@EventBusSubscriber(modid = "fairy_spellbook", value = Dist.CLIENT)
 public final class FairySongMusic {
    private static final ResourceLocation SOUND_ID = ResourceLocation.fromNamespaceAndPath("fairy_spellbook", "fairy_sing01");
    private static final SoundEvent SOUND = SoundEvent.createVariableRangeEvent(SOUND_ID);
@@ -58,11 +58,7 @@ public final class FairySongMusic {
    }
 
    @SubscribeEvent
-   public static void onClientTick(TickEvent.ClientTickEvent event) {
-      if (event.phase != TickEvent.Phase.END) {
-         return;
-      }
-
+   public static void onClientTick(ClientTickEvent.Post event) {
       Minecraft minecraft = Minecraft.getInstance();
       if (minecraft == null) {
          return;

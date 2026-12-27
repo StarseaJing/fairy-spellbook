@@ -1,39 +1,60 @@
 plugins {
     id 'java'
-    id 'net.minecraftforge.gradle' version '6.0.53'
-    id 'org.parchmentmc.librarian.forgegradle' version '1.2.0'
+    id 'net.neoforged.moddev' version '2.0.151'
+    id 'net.magicterra.stagewright' version '0.1.0-alpha.35+1.21.1'
 }
 
 version = mod_version
 group = 'cn.blockforge.generated.fairyspellbook'
-base { archivesName = '[妖精魔法书]fairy_spellbook' }
-java.toolchain.languageVersion = JavaLanguageVersion.of(17)
-minecraft { mappings channel: 'parchment', version: '2023.08.20-1.20.1' }
+base.archivesName = 'fairy_spellbook-1.21.1-neoforge'
+java.toolchain.languageVersion = JavaLanguageVersion.of(21)
 
 repositories {
+    named('NeoForged Releases') { url = 'https://neoforged.forgecdn.net/releases/' }
+    named('Mojang Meta') { url = 'https://neoforged.forgecdn.net/mojang-meta/' }
+    maven { url = 'https://nexus.gardel.top/repository/maven-releases'; content { includeGroupByRegex 'net\\.magicterra(\\..*)?' } }
+    maven { url = 'https://api.modrinth.com/maven'; content { includeGroup 'maven.modrinth' } }
+    maven { url = 'https://maven.aliyun.com/repository/central' }
     mavenCentral()
-    maven { url = 'https://repo.spongepowered.org/repository/maven-public/' }
-    maven { url = 'https://maven.tterrag.com/' }
-    maven {
-        url = 'https://cursemaven.com'
-        content { includeGroup 'curse.maven' }
+}
+
+neoForge {
+    version = neo_version
+    addModdingDependenciesTo sourceSets.test
+    parchment {
+        minecraftVersion = minecraft_version
+        mappingsVersion = '2024.11.17'
     }
-    maven {
-        url = 'https://dl.cloudsmith.io/public/geckolib3/geckolib/maven/'
-        content {
-            includeGroup 'software.bernie.geckolib'
-            includeGroup 'com.eliotlash.mclib'
+    mods {
+        fairy_spellbook { sourceSet sourceSets.main }
+    }
+    runs {
+        client { client() }
+        server { server(); programArgument '--nogui' }
+    }
+}
+
+stagewright {
+    tests {
+        neoforge {
+            systemProperties.put('junit.jupiter.execution.parallel.enabled', 'false')
         }
     }
 }
 
 dependencies {
-    minecraft "net.minecraftforge:forge:${minecraft_version}-${forge_version}"
-    compileOnly fg.deobf('curse.maven:touhou-little-maid-355044:8061847')
-    compileOnly fg.deobf('curse.maven:irons-spells-n-spellbooks-855414:8680180')
-    compileOnly fg.deobf('curse.maven:irons-lib-1492763:8364892')
-    compileOnly fg.deobf("software.bernie.geckolib:geckolib-forge-${minecraft_version}:4.7.1.1")
-
+    def localMods = providers.gradleProperty('localModJars').orNull
+    if (localMods) {
+        implementation fileTree(localMods) { include '*.jar' }
+    } else {
+        implementation 'maven.modrinth:touhou-little-maid:OWz8ZVwo' // 1.5.4 NeoForge
+        implementation 'maven.modrinth:irons-spells-n-spellbooks:ZRR0xe46' // 3.16.5
+        implementation 'maven.modrinth:irons-lib:UhUo5Pkj' // 2.5.0
+        implementation 'maven.modrinth:geckolib:k7D9pAsm' // 4.9.6 NeoForge
+        runtimeOnly 'maven.modrinth:curios:8lywiRts' // 9.6.1
+        runtimeOnly 'maven.modrinth:playeranimator:HJZB6bmA' // 2.0.4 for Forge/NeoForge
+        runtimeOnly 'maven.modrinth:caelus:KsfI4QsR' // 7.0.1
+    }
     testImplementation platform('org.junit:junit-bom:5.10.2')
     testImplementation 'org.junit.jupiter:junit-jupiter'
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
@@ -41,18 +62,11 @@ dependencies {
 
 tasks.withType(JavaCompile).configureEach { options.encoding = 'UTF-8' }
 processResources {
-    def props = [mod_id: 'fairy_spellbook', mod_name: '妖精魔法书', mod_version: project.version,
-                 minecraft_version: project.minecraft_version]
-    inputs.properties props
+    def metadata = [mod_id: 'fairy_spellbook', mod_name: '妖精魔法书', mod_version: project.version,
+                    minecraft_version: project.minecraft_version]
+    inputs.properties metadata
     filteringCharset = 'UTF-8'
-    filesMatching('META-INF/mods.toml') { expand props }
+    filesMatching('META-INF/neoforge.mods.toml') { expand metadata }
 }
-jar {
-    from('LICENSE') { into 'META-INF' }
-    manifest { attributes 'MixinConfigs': 'fairy_spellbook.mixins.json' }
-    finalizedBy 'reobfJar'
-}
-
-configurations.testCompileOnly.extendsFrom configurations.compileOnly
-configurations.testRuntimeOnly.extendsFrom configurations.compileOnly
+jar { from('LICENSE') { into 'META-INF' } }
 test { useJUnitPlatform() }

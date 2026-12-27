@@ -5,7 +5,7 @@ import cn.blockforge.generated.fairyspellbook.entity.TamableFairyEntity;
 import cn.blockforge.generated.fairyspellbook.item.FairyBoxItem;
 import cn.blockforge.generated.fairyspellbook.network.FairyBoxMovePacket;
 import cn.blockforge.generated.fairyspellbook.network.FairyBoxOpenPacket;
-import cn.blockforge.generated.fairyspellbook.network.ModNetwork;
+import net.neoforged.neoforge.network.PacketDistributor;
 import java.util.ArrayList;
 import java.util.List;
 import javax.annotation.Nullable;
@@ -25,13 +25,6 @@ public class FairyBoxScreen extends Screen {
    // 和女仆妖精界面一致的状态条美术：车万女仆风格的槽 + 填充，再加原版心形图标
    private static final ResourceLocation STAT_BAR = ResourceLocation.fromNamespaceAndPath("fairy_spellbook", "textures/gui/stat_bar.png");
    private static final ResourceLocation STAT_HEALTH_FILL = ResourceLocation.fromNamespaceAndPath("fairy_spellbook", "textures/gui/stat_health_fill.png");
-   private static final ResourceLocation ORIGINAL_ICONS = ResourceLocation.fromNamespaceAndPath("minecraft", "textures/gui/icons.png");
-   private static final int ORIGINAL_ICONS_SIZE = 256;
-   private static final int ORIGINAL_ICON_SIZE = 9;
-   // 原版心形要先画黑色底图（16,0），再叠上红色心形（52,0）
-   private static final int HEART_CONTAINER_U = 16;
-   private static final int HEART_ICON_U = 52;
-   private static final int HEART_ICON_V = 0;
    private static final int PANEL_WIDTH = 340;
    private static final int PANEL_HEIGHT = 216;
    private static final int TITLE_Y = 6;
@@ -46,7 +39,7 @@ public class FairyBoxScreen extends Screen {
    private static final int MOVE_UP_Y = 5;
    private static final int MOVE_DOWN_Y = 23;
    private static final int MODEL_X = 28;
-   private static final int MODEL_Y = 38;
+   private static final int MODEL_HALF_WIDTH = 18;
    private static final int MODEL_SCALE = 17;
    private static final int NAME_X = 52;
    private static final int NAME_Y = 4;
@@ -110,13 +103,14 @@ public class FairyBoxScreen extends Screen {
    }
 
    public void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
-      this.renderBackground(graphics);
       ItemStack stack = this.boxStack();
       if (!(stack.getItem() instanceof FairyBoxItem)) {
          this.onClose();
          return;
       }
 
+      // 1.21.1 的 Screen.render 会模糊背景，先绘制它再绘制面板。
+      super.render(graphics, mouseX, mouseY, partialTick);
       int x = this.leftPos;
       int y = this.topPos;
       graphics.blit(TEXTURE, x, y, 0.0F, 0.0F, PANEL_WIDTH, PANEL_HEIGHT, PANEL_WIDTH, PANEL_HEIGHT);
@@ -148,7 +142,6 @@ public class FairyBoxScreen extends Screen {
          y + PANEL_HEIGHT - 14,
          TEXT_DARK
       );
-      super.render(graphics, mouseX, mouseY, partialTick);
       if (this.healthTooltip != null) {
          graphics.renderTooltip(this.font, this.healthTooltip, mouseX, mouseY);
       }
@@ -168,12 +161,16 @@ public class FairyBoxScreen extends Screen {
       if (preview != null) {
          // 动画按游戏刻推进，和世界里一样是每秒 20 刻，不再跟着屏幕刷新率加速。
          preview.tickCount = (int)gameTime;
+         // 1.21.1 的预览范围同时决定模型中心和裁切框，使用整行内部高度。
          InventoryScreen.renderEntityInInventoryFollowsAngle(
-            graphics, rowX + MODEL_X, rowY + MODEL_Y, MODEL_SCALE, 0.0F, 0.0F, preview
+            graphics, rowX + MODEL_X - MODEL_HALF_WIDTH, rowY + 1,
+            rowX + MODEL_X + MODEL_HALF_WIDTH, rowY + ROW_INNER_HEIGHT - 1,
+            MODEL_SCALE, 0.0F, 0.0F, 0.0F, preview
          );
       }
 
-      String name = FairyBoxData.name(entry);
+      var registries = this.minecraft.level.registryAccess();
+      String name = FairyBoxData.name(entry, registries);
       graphics.drawString(
          this.font,
          this.font.plainSubstrByWidth(name, NAME_WIDTH),
@@ -193,21 +190,20 @@ public class FairyBoxScreen extends Screen {
       int barX = rowX + STAT_BAR_X;
       int barY = rowY + STAT_BAR_Y;
       this.drawStatBar(graphics, barX, barY, ratio);
-      // 先铺黑色心形底，再盖红色心形，和女仆妖精界面一模一样
-      this.drawIcon(graphics, barX, barY, HEART_CONTAINER_U, HEART_ICON_V);
-      this.drawIconAndValue(graphics, barX, barY, HEART_ICON_U, HEART_ICON_V, Math.round(current));
+      FairyStatIcons.drawHeart(graphics, barX + STAT_ICON_X - STAT_BAR_X, barY + (STAT_BAR_HEIGHT - FairyStatIcons.SIZE) / 2);
+      this.drawValue(graphics, barX, barY, Math.round(current));
       if (this.isOverHealth(mouseX, mouseY, barX, barY)) {
          this.healthTooltip = Component.translatable("tooltip.fairy_spellbook.health", Math.round(current), Math.round(max));
       }
 
       // 上面一行是盔甲：头盔、胸甲、护腿、靴子。
-      ItemStack[] armor = FairyBoxData.armorForDisplay(entry);
+      ItemStack[] armor = FairyBoxData.armorForDisplay(entry, registries);
       for (int slot = 0; slot < armor.length; slot++) {
          this.renderSlot(graphics, rowX + EQUIP_X + slot * EQUIP_SLOT_GAP, rowY + ARMOR_Y, armor[slot]);
       }
 
       // 下面一行是 6 个法术卷轴槽位。
-      ItemStack[] spells = FairyBoxData.spells(entry);
+      ItemStack[] spells = FairyBoxData.spells(entry, registries);
       for (int slot = 0; slot < spells.length; slot++) {
          this.renderSlot(graphics, rowX + EQUIP_X + slot * EQUIP_SLOT_GAP, rowY + SPELL_Y, spells[slot]);
       }
@@ -243,26 +239,8 @@ public class FairyBoxScreen extends Screen {
       }
    }
 
-   /** 只画原版图标本体（心形），不画数值。 */
-   private void drawIcon(GuiGraphics graphics, int barX, int barY, int iconU, int iconV) {
-      int iconX = barX + STAT_ICON_X - STAT_BAR_X;
-      int iconY = barY + (STAT_BAR_HEIGHT - ORIGINAL_ICON_SIZE) / 2;
-      graphics.blit(
-         ORIGINAL_ICONS,
-         iconX,
-         iconY,
-         (float)iconU,
-         (float)iconV,
-         ORIGINAL_ICON_SIZE,
-         ORIGINAL_ICON_SIZE,
-         ORIGINAL_ICONS_SIZE,
-         ORIGINAL_ICONS_SIZE
-      );
-   }
-
-   /** 状态条右边的原版心形和当前生命值，数值太长时自动缩小。 */
-   private void drawIconAndValue(GuiGraphics graphics, int barX, int barY, int iconU, int iconV, int value) {
-      this.drawIcon(graphics, barX, barY, iconU, iconV);
+   /** 数值太长时自动缩小。 */
+   private void drawValue(GuiGraphics graphics, int barX, int barY, int value) {
       String text = String.valueOf(value);
       int textWidth = this.font.width(text);
       float scale = STAT_VALUE_SCALE;
@@ -391,12 +369,12 @@ public class FairyBoxScreen extends Screen {
 
    private void sendMove(int index, int direction) {
       int handId = this.hand == InteractionHand.MAIN_HAND ? 0 : 1;
-      ModNetwork.CHANNEL.sendToServer(new FairyBoxMovePacket(handId, index, direction));
+      PacketDistributor.sendToServer(new FairyBoxMovePacket(handId, index, direction));
    }
 
    private void sendOpen(int index) {
       int handId = this.hand == InteractionHand.MAIN_HAND ? 0 : 1;
-      ModNetwork.CHANNEL.sendToServer(new FairyBoxOpenPacket(handId, index));
+      PacketDistributor.sendToServer(new FairyBoxOpenPacket(handId, index));
    }
 
    private void ensurePreviews(List<CompoundTag> entries) {

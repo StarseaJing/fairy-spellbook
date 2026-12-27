@@ -6,6 +6,8 @@ import java.util.List;
 import java.util.UUID;
 import java.util.function.Function;
 import javax.annotation.Nullable;
+import net.minecraft.core.HolderLookup;
+import net.minecraft.core.component.DataComponents;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.network.chat.Component;
@@ -17,6 +19,7 @@ import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.component.CustomData;
 import net.minecraft.network.protocol.game.ClientboundContainerSetSlotPacket;
 import net.minecraft.world.phys.Vec3;
 
@@ -41,10 +44,25 @@ public final class FairyBoxData {
    private FairyBoxData() {
    }
 
-   /** 取出匣子里当前存放的妖精列表（直接指向物品 NBT 里的列表，改它就会改到物品）。 */
-   public static ListTag getEntries(ItemStack box) {
-      CompoundTag root = box.getTag();
-      if (root != null && root.contains(ROOT_TAG, 10)) {
+   /** 读出匣子中当前存放的妖精。物品组件的修改通过 writeRoot 写回。 */
+   private static ListTag getEntries(ItemStack box) {
+      return getEntries(readRoot(box));
+   }
+
+   private static CompoundTag readRoot(ItemStack box) {
+      return box.getOrDefault(DataComponents.CUSTOM_DATA, CustomData.EMPTY).copyTag();
+   }
+
+   private static void writeRoot(ItemStack box, CompoundTag root) {
+      if (root.isEmpty()) {
+         box.remove(DataComponents.CUSTOM_DATA);
+      } else {
+         box.set(DataComponents.CUSTOM_DATA, CustomData.of(root));
+      }
+   }
+
+   private static ListTag getEntries(CompoundTag root) {
+      if (root.contains(ROOT_TAG, 10)) {
          CompoundTag boxTag = root.getCompound(ROOT_TAG);
          if (boxTag.contains(LIST_TAG, 9)) {
             return boxTag.getList(LIST_TAG, 10);
@@ -106,12 +124,14 @@ public final class FairyBoxData {
          return false;
       }
       CompoundTag entry = storedEntry(data, fairy.getHealth(), fairy.getMaxHealth(), gameTime);
-      ListTag entries = getOrCreateEntries(box.getOrCreateTag());
+      CompoundTag root = readRoot(box);
+      ListTag entries = getOrCreateEntries(root);
       if (entries == null) {
          return false;
       }
       // 堆栈式收纳：最后收进来的排在最前面（索引 0），界面里也显示在最上面。
       entries.add(0, entry);
+      writeRoot(box, root);
       return true;
    }
 
@@ -152,10 +172,10 @@ public final class FairyBoxData {
       return Math.min(maxHealth, baseHealth + elapsed / 20.0F * HEAL_PER_SECOND);
    }
 
-   public static String name(CompoundTag entry) {
+   public static String name(CompoundTag entry, HolderLookup.Provider registries) {
       CompoundTag data = entry.getCompound(DATA_TAG);
       if (data.contains(CUSTOM_NAME_TAG, 8)) {
-         Component customName = Component.Serializer.fromJson(data.getString(CUSTOM_NAME_TAG));
+         Component customName = Component.Serializer.fromJson(data.getString(CUSTOM_NAME_TAG), registries);
          if (customName != null) {
             return customName.getString();
          }
@@ -174,13 +194,13 @@ public final class FairyBoxData {
    }
 
    /** 四点盔甲栏的装备，按原版 NBT 顺序：靴子、护腿、胸甲、头盔。 */
-   public static ItemStack[] armor(CompoundTag entry) {
-      return readStacks(entry.getCompound(DATA_TAG).getList(ARMOR_ITEMS_TAG, 10), 4);
+   public static ItemStack[] armor(CompoundTag entry, HolderLookup.Provider registries) {
+      return readStacks(entry.getCompound(DATA_TAG).getList(ARMOR_ITEMS_TAG, 10), 4, registries);
    }
 
    /** 界面显示用的盔甲顺序：头盔、胸甲、护腿、靴子。 */
-   public static ItemStack[] armorForDisplay(CompoundTag entry) {
-      ItemStack[] source = armor(entry);
+   public static ItemStack[] armorForDisplay(CompoundTag entry, HolderLookup.Provider registries) {
+      ItemStack[] source = armor(entry, registries);
       ItemStack[] result = new ItemStack[source.length];
 
       for (int i = 0; i < source.length; i++) {
@@ -191,23 +211,23 @@ public final class FairyBoxData {
    }
 
    /** 妖精的 6 个法术槽位里放的卷轴。 */
-   public static ItemStack[] spells(CompoundTag entry) {
+   public static ItemStack[] spells(CompoundTag entry, HolderLookup.Provider registries) {
       CompoundTag state = entry.getCompound(DATA_TAG).getCompound("FairyState");
-      return readStacks(state.getList("Spells", 10), 6);
+      ListTag stored = state.getList("Spells", 10);
+      ItemStack[] spells = new ItemStack[6];
+      for (int slot = 0; slot < spells.length; slot++) {
+         spells[slot] = FairyState.readSpellStack(registries, stored.getCompound(slot));
+      }
+      return spells;
    }
 
-   /** 主手和副手拿的东西。 */
-   public static ItemStack[] hands(CompoundTag entry) {
-      return readStacks(entry.getCompound(DATA_TAG).getList(HAND_ITEMS_TAG, 10), 2);
-   }
-
-   private static ItemStack[] readStacks(ListTag list, int count) {
+   private static ItemStack[] readStacks(ListTag list, int count, HolderLookup.Provider registries) {
       ItemStack[] stacks = new ItemStack[count];
 
       for (int i = 0; i < count; i++) {
          if (i < list.size()) {
             CompoundTag itemTag = list.getCompound(i);
-            stacks[i] = itemTag.isEmpty() ? ItemStack.EMPTY : ItemStack.of(itemTag);
+            stacks[i] = ItemStack.parseOptional(registries, itemTag);
          } else {
             stacks[i] = ItemStack.EMPTY;
          }
@@ -241,9 +261,14 @@ public final class FairyBoxData {
    /** 只有世界接受实体后才移除匣中数据；调用者不再重复添加。 */
    @Nullable
    public static TamableFairyEntity releaseFirst(ItemStack box, ServerLevel level, Vec3 spawnPos, float yRot) {
-      TamableFairyEntity fairy = takeFirst(getEntries(box), entry -> spawnFairy(entry, level, spawnPos, yRot));
+      CompoundTag root = readRoot(box);
+      ListTag entries = getEntries(root);
+      TamableFairyEntity fairy = takeFirst(entries, entry -> spawnFairy(entry, level, spawnPos, yRot));
       if (fairy != null) {
-         removeRootIfEmpty(box);
+         if (entries.isEmpty()) {
+            root.remove(ROOT_TAG);
+         }
+         writeRoot(box, root);
       }
       return fairy;
    }
@@ -296,7 +321,8 @@ public final class FairyBoxData {
 
    /** 在匣子界面里调整顺序：index 位置的妖精往上（-1）或往下（+1）挪一格。 */
    public static boolean moveEntry(ItemStack box, int index, int direction) {
-      ListTag entries = getEntries(box);
+      CompoundTag root = readRoot(box);
+      ListTag entries = getEntries(root);
       int target = index + direction;
       if (index < 0 || index >= entries.size() || target < 0 || target >= entries.size()) {
          return false;
@@ -306,20 +332,8 @@ public final class FairyBoxData {
       CompoundTag second = entries.getCompound(target);
       entries.set(index, second.copy());
       entries.set(target, first.copy());
+      writeRoot(box, root);
       return true;
-   }
-
-   private static void removeRootIfEmpty(ItemStack box) {
-      CompoundTag root = box.getTag();
-      if (root != null && root.contains(ROOT_TAG, 10)) {
-         CompoundTag boxTag = root.getCompound(ROOT_TAG);
-         if (!boxTag.contains(LIST_TAG, 9) || boxTag.getList(LIST_TAG, 10).isEmpty()) {
-            root.remove(ROOT_TAG);
-            if (root.isEmpty()) {
-               box.setTag(null);
-            }
-         }
-      }
    }
 
    /** 界面显示用的条目快照，按当前顺序排列。 */
@@ -361,7 +375,8 @@ public final class FairyBoxData {
    }
 
    public static boolean updateEntry(ItemStack box, TamableFairyEntity fairy, long gameTime) {
-      ListTag entries = getEntries(box);
+      CompoundTag root = readRoot(box);
+      ListTag entries = getEntries(root);
       int index = findEntry(entries, fairy.getUUID());
       if (index < 0) {
          return false;
@@ -374,6 +389,7 @@ public final class FairyBoxData {
          return false;
       }
       entries.set(index, storedEntry(data, fairy.getHealth(), fairy.getMaxHealth(), gameTime));
+      writeRoot(box, root);
       return true;
    }
 }

@@ -15,11 +15,10 @@ import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.RenderType;
 import net.minecraft.util.Mth;
 import net.minecraft.world.phys.Vec3;
-import net.minecraftforge.api.distmarker.Dist;
-import net.minecraftforge.client.event.RenderLevelStageEvent;
-import net.minecraftforge.eventbus.api.SubscribeEvent;
-import net.minecraftforge.fml.common.Mod.EventBusSubscriber;
-import net.minecraftforge.fml.common.Mod.EventBusSubscriber.Bus;
+import net.neoforged.api.distmarker.Dist;
+import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
+import net.neoforged.bus.api.SubscribeEvent;
+import net.neoforged.fml.common.EventBusSubscriber;
 import org.joml.Matrix4f;
 
 /**
@@ -28,7 +27,6 @@ import org.joml.Matrix4f;
  */
 @EventBusSubscriber(
    modid = "fairy_spellbook",
-   bus = Bus.FORGE,
    value = {Dist.CLIENT}
 )
 public final class FairyLifeLinkRenderer {
@@ -60,7 +58,7 @@ public final class FairyLifeLinkRenderer {
          fairy -> fairy.isAlive()
             && fairy.isTame()
             && fairy.getOwnerUUID() != null
-            && fairy.hasEffect(FairySpellbook.LIFE_LINK_EFFECT.get())
+            && fairy.hasEffect(FairySpellbook.LIFE_LINK_EFFECT)
       );
       if (fairies.size() < 2) {
          return;
@@ -71,7 +69,7 @@ public final class FairyLifeLinkRenderer {
          byOwner.computeIfAbsent(fairy.getOwnerUUID(), key -> new ArrayList<>()).add(fairy);
       }
 
-      float partialTick = event.getPartialTick();
+      float partialTick = event.getPartialTick().getGameTimeDeltaPartialTick(false);
       Vec3 camera = event.getCamera().getPosition();
       float time = (level.getGameTime() + partialTick) * 0.08F;
 
@@ -184,8 +182,7 @@ public final class FairyLifeLinkRenderer {
    }
 
    private static void addVertex(VertexConsumer consumer, Matrix4f matrix, Vec3 pos, double red, double green, double blue, float alpha) {
-      consumer.vertex(matrix, (float)pos.x, (float)pos.y, (float)pos.z)
-         .color((float)red, (float)green, (float)blue, alpha)
-         .endVertex();
+      consumer.addVertex(matrix, (float)pos.x, (float)pos.y, (float)pos.z)
+         .setColor((float)red, (float)green, (float)blue, alpha);
    }
 }

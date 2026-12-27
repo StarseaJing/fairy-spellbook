@@ -20,8 +20,8 @@ public class CirnoRenderer extends MobRenderer<CirnoEntity, CirnoModelWrapper> {
    }
 
    @Override
-   protected void setupRotations(CirnoEntity entity, PoseStack poseStack, float ageInTicks, float rotationYaw, float partialTicks) {
-      super.setupRotations(entity, poseStack, ageInTicks, rotationYaw, partialTicks);
+   protected void setupRotations(CirnoEntity entity, PoseStack poseStack, float ageInTicks, float rotationYaw, float partialTicks, float scale) {
+      super.setupRotations(entity, poseStack, ageInTicks, rotationYaw, partialTicks, scale);
       if (!entity.onGround() && !entity.isSinging()) {
          poseStack.mulPose(Axis.XN.rotationDegrees(8.0F));
       }

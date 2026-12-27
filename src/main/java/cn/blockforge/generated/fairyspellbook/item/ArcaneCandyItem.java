@@ -2,9 +2,8 @@ package cn.blockforge.generated.fairyspellbook.item;
 
 import io.redspace.ironsspellbooks.api.magic.MagicData;
 import io.redspace.ironsspellbooks.network.SyncManaPacket;
-import io.redspace.ironsspellbooks.setup.PacketDistributor;
+import net.neoforged.neoforge.network.PacketDistributor;
 import java.util.List;
-import javax.annotation.Nullable;
 import net.minecraft.ChatFormatting;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
@@ -20,16 +19,16 @@ public final class ArcaneCandyItem extends Item {
    private static final float MANA_RESTORE = 50.0F;
 
    public ArcaneCandyItem() {
-      super(new Properties().food(new FoodProperties.Builder().nutrition(2).saturationMod(0.5F).alwaysEat().build()));
+      super(new Properties().food(new FoodProperties.Builder().nutrition(2).saturationModifier(0.5F).alwaysEdible().build()));
    }
 
    @Override
-   public int getUseDuration(ItemStack stack) {
+   public int getUseDuration(ItemStack stack, LivingEntity consumer) {
       return USE_TICKS;
    }
 
    @Override
-   public void appendHoverText(ItemStack stack, @Nullable Level level, List<Component> tooltip, TooltipFlag flag) {
+   public void appendHoverText(ItemStack stack, TooltipContext context, List<Component> tooltip, TooltipFlag flag) {
       tooltip.add(Component.translatable("tooltip.fairy_spellbook.arcane_candy.flavor").withStyle(ChatFormatting.GRAY));
       tooltip.add(Component.translatable("tooltip.fairy_spellbook.arcane_candy.use").withStyle(ChatFormatting.GRAY));
    }

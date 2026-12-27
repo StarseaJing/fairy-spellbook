@@ -1,10 +1,13 @@
 package cn.blockforge.generated.fairyspellbook.spell;
 
+import net.magicterra.stagewright.test.Scene;
+import net.minecraft.core.Holder;
 import net.minecraft.world.entity.ai.attributes.AttributeInstance;
 import net.minecraft.world.entity.ai.attributes.RangedAttribute;
 import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
+@Scene("fairy_spellbook")
 class FairyLivingSongManagerTest {
    @Test void expiredNightVisionNeverBecomesInfinite() {
       assertEquals(0, FairyLivingSongManager.remainingNightVision(100, 101));
@@ -17,7 +20,7 @@ class FairyLivingSongManagerTest {
    }
 
    private static AttributeInstance attribute(double base) {
-      return new AttributeInstance(new RangedAttribute("test.song", base, 0, 100), ignored -> {});
+      return new AttributeInstance(Holder.direct(new RangedAttribute("test.song", base, 0, 100)), ignored -> {});
    }
 
    @Test void songScalesManaMultiplicativelyAndCooldownAdditivelyWithoutStacking() {

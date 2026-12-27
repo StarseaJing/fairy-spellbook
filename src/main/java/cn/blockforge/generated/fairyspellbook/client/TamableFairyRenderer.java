@@ -31,8 +31,8 @@ public class TamableFairyRenderer extends MobRenderer<TamableFairyEntity, Tamabl
       return textures;
    }
 
-   protected void setupRotations(TamableFairyEntity fairy, PoseStack poseStack, float ageInTicks, float rotationYaw, float partialTicks) {
-      super.setupRotations(fairy, poseStack, ageInTicks, rotationYaw, partialTicks);
+   protected void setupRotations(TamableFairyEntity fairy, PoseStack poseStack, float ageInTicks, float rotationYaw, float partialTicks, float scale) {
+      super.setupRotations(fairy, poseStack, ageInTicks, rotationYaw, partialTicks, scale);
       // 歌唱时保持正立静止，不叠加飞行时的前倾姿态。
       if (!fairy.onGround() && !fairy.isSinging()) {
          poseStack.mulPose(Axis.XN.rotationDegrees(8.0F));

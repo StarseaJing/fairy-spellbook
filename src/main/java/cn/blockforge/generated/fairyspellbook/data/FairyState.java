@@ -1,9 +1,13 @@
 package cn.blockforge.generated.fairyspellbook.data;
 
 import io.redspace.ironsspellbooks.api.magic.MagicData;
+import io.redspace.ironsspellbooks.api.registry.SpellRegistry;
+import io.redspace.ironsspellbooks.api.spells.ISpellContainer;
 import io.redspace.ironsspellbooks.api.spells.SpellData;
+import io.redspace.ironsspellbooks.registries.ItemRegistry;
 import java.util.UUID;
 import javax.annotation.Nullable;
+import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.LongArrayTag;
@@ -350,7 +354,7 @@ public class FairyState {
       this.lastAppliedPowerMultiplier = multiplier;
    }
 
-   public CompoundTag saveToTag() {
+   public CompoundTag saveToTag(HolderLookup.Provider registries) {
       CompoundTag tag = new CompoundTag();
       tag.putInt("Behaviour", this.behaviour);
       tag.putInt("SpellSlotCount", this.spellSlotCount);
@@ -361,7 +365,7 @@ public class FairyState {
          ItemStack stack = this.spells[i];
          CompoundTag entry = new CompoundTag();
          if (!stack.isEmpty()) {
-            stack.save(entry);
+            entry = (CompoundTag)stack.save(registries);
          }
 
          list.add(entry);
@@ -409,7 +413,29 @@ public class FairyState {
       return tag;
    }
 
-   public void loadFromTag(CompoundTag tag) {
+   static ItemStack readSpellStack(HolderLookup.Provider registries, CompoundTag entry) {
+      if (!entry.contains("Count") || !"irons_spellbooks:scroll".equals(entry.getString("id"))) {
+         return ItemStack.parseOptional(registries, entry);
+      }
+
+      // Minecraft upgrades equipment inside structure templates, but FairyState is mod-owned NBT.
+      var legacy = entry.getCompound("tag").getCompound("irons_spellbooks:spell_container")
+         .getList("data", net.minecraft.nbt.Tag.TAG_COMPOUND);
+      if (legacy.isEmpty()) {
+         return ItemStack.EMPTY;
+      }
+      CompoundTag data = legacy.getCompound(0);
+      var spell = SpellRegistry.getSpell(data.getString("id"));
+      int rank = data.getInt("level");
+      if (spell == SpellRegistry.none() || rank <= 0) {
+         return ItemStack.EMPTY;
+      }
+      ItemStack scroll = new ItemStack(ItemRegistry.SCROLL.get(), Math.max(1, entry.getByte("Count")));
+      ISpellContainer.createScrollContainer(spell, rank, scroll);
+      return scroll;
+   }
+
+   public void loadFromTag(CompoundTag tag, HolderLookup.Provider registries) {
       this.behaviour = Math.floorMod(tag.getInt("Behaviour"), 3);
       int totalSlots = tag.contains("SpellSlotCount") ? tag.getInt("SpellSlotCount") : SPELL_SLOT_COUNT;
       int combatSlots = tag.contains("CombatSlotCount") ? tag.getInt("CombatSlotCount") : COMBAT_SLOT_COUNT;
@@ -419,7 +445,7 @@ public class FairyState {
       for (int i = 0; i < MAX_SPELL_SLOTS; i++) {
          if (i < this.spellSlotCount && i < list.size()) {
             CompoundTag entry = list.getCompound(i);
-            this.spells[i] = entry.isEmpty() ? ItemStack.EMPTY : ItemStack.of(entry);
+            this.spells[i] = readSpellStack(registries, entry);
          } else {
             this.spells[i] = ItemStack.EMPTY;
          }

@@ -4,6 +4,7 @@ import io.redspace.ironsspellbooks.api.spells.ICastDataSerializable;
 import java.util.HashSet;
 import java.util.Set;
 import java.util.UUID;
+import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.Tag;
@@ -46,7 +47,7 @@ public class FairyLivingSongCastData implements ICastDataSerializable {
    }
 
    @Override
-   public CompoundTag serializeNBT() {
+   public CompoundTag serializeNBT(HolderLookup.Provider registries) {
       CompoundTag tag = new CompoundTag();
       ListTag list = new ListTag();
 
@@ -61,7 +62,7 @@ public class FairyLivingSongCastData implements ICastDataSerializable {
    }
 
    @Override
-   public void deserializeNBT(CompoundTag tag) {
+   public void deserializeNBT(HolderLookup.Provider registries, CompoundTag tag) {
       this.fairies.clear();
       ListTag list = tag.getList("Fairies", Tag.TAG_COMPOUND);
 

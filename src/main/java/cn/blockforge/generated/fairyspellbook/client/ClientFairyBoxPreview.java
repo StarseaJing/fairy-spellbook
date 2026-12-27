@@ -2,7 +2,6 @@ package cn.blockforge.generated.fairyspellbook.client;
 
 import cn.blockforge.generated.fairyspellbook.data.FairyBoxData;
 import cn.blockforge.generated.fairyspellbook.data.FairyBoxPreview;
-import javax.annotation.Nullable;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
@@ -26,7 +25,7 @@ public class ClientFairyBoxPreview implements ClientTooltipComponent {
    }
 
    public int getHeight() {
-      return this.preview.rows().size() * ROW_HEIGHT + PADDING * 2;
+      return this.preview.entries().size() * ROW_HEIGHT + PADDING * 2;
    }
 
    public int getWidth(Font font) {
@@ -38,6 +37,10 @@ public class ClientFairyBoxPreview implements ClientTooltipComponent {
    }
 
    public void renderImage(Font font, int x, int y, GuiGraphics graphics) {
+      var level = Minecraft.getInstance().level;
+      if (level == null) {
+         return;
+      }
       int panelHeight = this.getHeight();
       // 橡木色预览面板，和匣子界面统一。
       graphics.fill(x - 1, y - 1, x + PANEL_WIDTH + 1, y + panelHeight + 1, 0xFF3B2412);
@@ -46,27 +49,28 @@ public class ClientFairyBoxPreview implements ClientTooltipComponent {
       graphics.fill(x, y, x + 1, y + panelHeight, 0xFFEBD0A0);
       graphics.fill(x, y + panelHeight - 1, x + PANEL_WIDTH, y + panelHeight, 0xFF7A5630);
       graphics.fill(x + PANEL_WIDTH - 1, y, x + PANEL_WIDTH, y + panelHeight, 0xFF7A5630);
-      long gameTime = this.currentGameTime();
-      for (int i = 0; i < this.preview.rows().size(); i++) {
-         FairyBoxPreview.Row row = this.preview.rows().get(i);
+      long gameTime = level.getGameTime();
+      for (int i = 0; i < this.preview.entries().size(); i++) {
+         var entry = this.preview.entries().get(i);
          int rowY = y + PADDING + i * ROW_HEIGHT;
          if (i > 0) {
             graphics.fill(x + 2, rowY - 1, x + PANEL_WIDTH - 2, rowY, 0x803B2412);
          }
 
-         String name = font.plainSubstrByWidth(row.name(), NAME_WIDTH);
-         graphics.drawString(font, name, x + 4, rowY + 1, row.customName() ? 0xFF2E5E1E : 0xFF35220F, false);
-         float current = FairyBoxData.healedHealth(row.baseHealth(), row.maxHealth(), row.storedAt(), gameTime);
-         float ratio = row.maxHealth() <= 0.0F ? 1.0F : Math.max(0.0F, Math.min(1.0F, current / row.maxHealth()));
+         String name = font.plainSubstrByWidth(FairyBoxData.name(entry, level.registryAccess()), NAME_WIDTH);
+         graphics.drawString(font, name, x + 4, rowY + 1, FairyBoxData.hasCustomName(entry) ? 0xFF2E5E1E : 0xFF35220F, false);
+         float current = FairyBoxData.currentHealth(entry, gameTime);
+         float maxHealth = FairyBoxData.maxHealth(entry);
+         float ratio = maxHealth <= 0.0F ? 1.0F : Math.max(0.0F, Math.min(1.0F, current / maxHealth));
          int barX = x + 4;
          int barY = rowY + 10;
          graphics.fill(barX, barY, barX + BAR_WIDTH, barY + BAR_HEIGHT, 0xFF4A2E16);
          int fillWidth = Math.max(1, Math.round(BAR_WIDTH * ratio));
          int barColor = ratio < 0.25F ? 0xFFD83C3C : ratio < 0.5F ? 0xFFE0B83C : 0xFF4CC24A;
          graphics.fill(barX, barY, barX + fillWidth, barY + BAR_HEIGHT, barColor);
-         String healthText = Math.round(current) + "/" + Math.round(row.maxHealth());
+         String healthText = Math.round(current) + "/" + Math.round(maxHealth);
          graphics.drawString(font, healthText, barX + BAR_WIDTH + 3, rowY + 8, 0xFF35220F, false);
-         ItemStack[] armor = row.armor();
+         ItemStack[] armor = FairyBoxData.armorForDisplay(entry, level.registryAccess());
          for (int slot = 0; slot < armor.length; slot++) {
             int itemX = x + ARMOR_X_OFFSET + slot * 16;
             int itemY = rowY + 1;
@@ -82,9 +86,4 @@ public class ClientFairyBoxPreview implements ClientTooltipComponent {
       }
    }
 
-   private long currentGameTime() {
-      @Nullable
-      var level = Minecraft.getInstance().level;
-      return level == null ? 0L : level.getGameTime();
-   }
 }

@@ -29,11 +29,11 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
+import net.minecraft.resources.ResourceLocation;
 import javax.annotation.Nullable;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
-import net.minecraft.world.entity.ai.attributes.Attribute;
 import net.minecraft.world.entity.ai.attributes.AttributeInstance;
 import net.minecraft.world.entity.ai.attributes.AttributeModifier;
 import net.minecraft.world.entity.ai.attributes.AttributeModifier.Operation;
@@ -45,7 +45,7 @@ import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 
 public final class FairySpellCaster {
-   private static final UUID SPELL_POWER_UUID = UUID.fromString("1c9f0d1e-8a2b-4c3d-9e5f-6a7b8c9d0e1f");
+   private static final ResourceLocation SPELL_POWER_ID = ResourceLocation.fromNamespaceAndPath(FairySpellbook.MOD_ID, "fairy_spell_power");
    private static final int CONTINUOUS_CAST_TICK_INTERVAL = 10;
    /** 近战槽位的法术不再跳过吟唱，统一吟唱 0.25 秒（5 tick）。 */
    private static final int MELEE_CAST_TIME_TICKS = 5;
@@ -84,18 +84,18 @@ public final class FairySpellCaster {
 
    public static void syncSpellPowerMultiplier(TamableFairyEntity fairy, FairyState state) {
       double multiplier = (Double)FairyConfig.SPELL_POWER_MULTIPLIER.get();
-      AttributeInstance instance = fairy.getAttribute((Attribute)AttributeRegistry.SPELL_POWER.get());
+      AttributeInstance instance = fairy.getAttribute(AttributeRegistry.SPELL_POWER);
       if (instance != null) {
-         boolean hasModifier = instance.getModifier(SPELL_POWER_UUID) != null;
+         boolean hasModifier = instance.getModifier(SPELL_POWER_ID) != null;
          if (Math.abs(multiplier - 1.0) < 1.0E-4) {
             if (hasModifier) {
-               instance.removeModifier(SPELL_POWER_UUID);
+               instance.removeModifier(SPELL_POWER_ID);
             }
 
             state.setLastAppliedPowerMultiplier(1.0);
          } else if (!hasModifier || !(Math.abs(state.getLastAppliedPowerMultiplier() - multiplier) < 1.0E-4)) {
-            instance.removeModifier(SPELL_POWER_UUID);
-            instance.addTransientModifier(new AttributeModifier(SPELL_POWER_UUID, "fairy_spell_power", multiplier - 1.0, Operation.MULTIPLY_TOTAL));
+            instance.removeModifier(SPELL_POWER_ID);
+            instance.addTransientModifier(new AttributeModifier(SPELL_POWER_ID, multiplier - 1.0, Operation.ADD_MULTIPLIED_TOTAL));
             state.setLastAppliedPowerMultiplier(multiplier);
          }
       }
@@ -634,7 +634,7 @@ public final class FairySpellCaster {
          return 1.0;
       } else {
          try {
-            double cdrAttr = fairy.getAttributeValue((Attribute)AttributeRegistry.COOLDOWN_REDUCTION.get());
+            double cdrAttr = fairy.getAttributeValue(AttributeRegistry.COOLDOWN_REDUCTION);
             return Math.max(0.1, 2.0 - Utils.softCapFormula(cdrAttr));
          } catch (Exception var3) {
             FairySpellbook.LOGGER.debug("Failed to compute cooldown factor for {}", fairy.getUUID(), var3);

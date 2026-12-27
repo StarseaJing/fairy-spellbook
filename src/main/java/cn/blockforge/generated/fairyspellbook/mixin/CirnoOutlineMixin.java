@@ -11,7 +11,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 @Mixin(Minecraft.class)
 abstract class CirnoOutlineMixin {
-   @Inject(method = {"shouldEntityAppearGlowing", "m_91314_"}, at = @At("HEAD"), cancellable = true, remap = false)
+   @Inject(method = "shouldEntityAppearGlowing", at = @At("HEAD"), cancellable = true)
    private void fairySpellbook$hideCirnoSummonOutline(Entity entity, CallbackInfoReturnable<Boolean> callback) {
       if (entity instanceof CirnoEntity cirno && cirno.isSummonedFairy() && ClientMagicData.getActiveSummons().contains(cirno.getUUID())) {
          callback.setReturnValue(false);

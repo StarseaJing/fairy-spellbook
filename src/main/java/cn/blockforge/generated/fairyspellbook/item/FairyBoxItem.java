@@ -4,10 +4,8 @@ import cn.blockforge.generated.fairyspellbook.client.FairyBoxScreen;
 import cn.blockforge.generated.fairyspellbook.data.FairyBoxData;
 import cn.blockforge.generated.fairyspellbook.data.FairyBoxPreview;
 import cn.blockforge.generated.fairyspellbook.entity.TamableFairyEntity;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
-import javax.annotation.Nullable;
 import net.minecraft.ChatFormatting;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -27,8 +25,6 @@ import net.minecraft.world.item.TooltipFlag;
 import net.minecraft.world.item.context.UseOnContext;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.Vec3;
-import net.minecraftforge.api.distmarker.Dist;
-import net.minecraftforge.fml.DistExecutor;
 
 /**
  * 妖精之匣：最多装 4 只驯服的女仆妖精。
@@ -43,7 +39,7 @@ public class FairyBoxItem extends Item {
    public InteractionResultHolder<ItemStack> use(Level level, Player player, InteractionHand hand) {
       ItemStack stack = player.getItemInHand(hand);
       if (level.isClientSide) {
-         DistExecutor.unsafeRunWhenOn(Dist.CLIENT, () -> () -> FairyBoxScreen.open(hand));
+         FairyBoxScreen.open(hand);
       }
 
       return InteractionResultHolder.sidedSuccess(stack, level.isClientSide);
@@ -60,7 +56,7 @@ public class FairyBoxItem extends Item {
 
       if (FairyBoxData.isEmpty(stack)) {
          if (level.isClientSide) {
-            DistExecutor.unsafeRunWhenOn(Dist.CLIENT, () -> () -> FairyBoxScreen.open(context.getHand()));
+            FairyBoxScreen.open(context.getHand());
          }
 
          return InteractionResult.sidedSuccess(level.isClientSide);
@@ -102,7 +98,7 @@ public class FairyBoxItem extends Item {
    }
 
    @Override
-   public void appendHoverText(ItemStack stack, @Nullable Level level, List<Component> tooltip, TooltipFlag flag) {
+   public void appendHoverText(ItemStack stack, TooltipContext context, List<Component> tooltip, TooltipFlag flag) {
       int count = FairyBoxData.size(stack);
       tooltip.add(
          Component.translatable("tooltip.fairy_spellbook.fairy_box.count", count, FairyBoxData.MAX_FAIRIES).withStyle(ChatFormatting.GRAY)
@@ -117,21 +113,7 @@ public class FairyBoxItem extends Item {
 
    @Override
    public Optional<TooltipComponent> getTooltipImage(ItemStack stack) {
-      List<FairyBoxPreview.Row> rows = new ArrayList<>();
-      for (var entry : FairyBoxData.snapshot(stack)) {
-         rows.add(
-            new FairyBoxPreview.Row(
-               FairyBoxData.name(entry),
-               FairyBoxData.hasCustomName(entry),
-               FairyBoxData.baseHealth(entry),
-               FairyBoxData.maxHealth(entry),
-               FairyBoxData.storedAt(entry),
-               FairyBoxData.armorForDisplay(entry),
-               FairyBoxData.hands(entry)
-            )
-         );
-      }
-
-      return rows.isEmpty() ? Optional.empty() : Optional.of(new FairyBoxPreview(rows));
+      var entries = FairyBoxData.snapshot(stack);
+      return entries.isEmpty() ? Optional.empty() : Optional.of(new FairyBoxPreview(entries));
    }
 }

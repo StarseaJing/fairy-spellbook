@@ -14,7 +14,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 @Mixin(value = IceTombEntity.class, remap = false)
 abstract class FairyIceTombMixin {
-   @Inject(method = {"hurt", "m_6469_"}, at = @At("HEAD"), cancellable = true)
+   @Inject(method = "hurt", at = @At("HEAD"), cancellable = true)
    private void fairySpellbook$protectTomb(DamageSource source, float amount, CallbackInfoReturnable<Boolean> callback) {
       if (this.fairySpellbook$hasFlag(FairyIceTomb.PROTECTED_TAG)) {
          callback.setReturnValue(false);

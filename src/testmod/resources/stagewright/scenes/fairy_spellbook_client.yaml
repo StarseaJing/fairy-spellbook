@@ -1,0 +1,9 @@
+topology: integratedServer
+files:
+  options.txt: |
+    onboardAccessibility:false
+    pauseOnLostFocus:false
+    narrator:0
+    soundCategory_master:0.0
+  config/fml.toml: |
+    earlyWindowControl = false

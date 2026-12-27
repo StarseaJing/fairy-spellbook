@@ -1,7 +1,7 @@
 {
   "parent": "minecraft:husbandry/root",
   "display": {
-    "icon": {"item": "fairy_spellbook:arcane_candy"},
+    "icon": {"id": "fairy_spellbook:arcane_candy"},
     "title": {"translate": "advancement.fairy_spellbook.fairy_snack.title"},
     "description": {"translate": "advancement.fairy_spellbook.fairy_snack.description"},
     "frame": "task"

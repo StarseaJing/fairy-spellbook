@@ -38,6 +38,7 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.Vec3;
+import net.minecraft.world.entity.MoverType;
 
 /**
  * 琪露诺：有别于女仆妖精的中立妖精。
@@ -159,13 +160,11 @@ public class CirnoEntity extends TamableFairyEntity {
    }
 
    @Override
-   public void travel(Vec3 movement) {
-      if (!this.level().isClientSide && this.isChantingPerfectFreeze()) {
-         this.getNavigation().stop();
-         this.setDeltaMovement(Vec3.ZERO);
-         return;
+   public void move(MoverType type, Vec3 movement) {
+      if (type == MoverType.SELF && !this.level().isClientSide && this.isChantingPerfectFreeze()) {
+         movement = movement.scale(0.5);
       }
-      super.travel(movement);
+      super.move(type, movement);
    }
 
    @Nullable

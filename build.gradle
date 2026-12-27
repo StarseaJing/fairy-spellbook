@@ -6,7 +6,7 @@ plugins {
 
 version = mod_version
 group = 'cn.blockforge.generated.fairyspellbook'
-base { archivesName = '[妖精魔法书]fairy_spellbook' }
+base { archivesName = "[妖精魔法书]fairy_spellbook-${minecraft_version}-forge" }
 java.toolchain.languageVersion = JavaLanguageVersion.of(17)
 minecraft { mappings channel: 'parchment', version: '2023.08.20-1.20.1' }
 

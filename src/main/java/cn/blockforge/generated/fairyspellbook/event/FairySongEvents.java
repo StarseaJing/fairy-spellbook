@@ -24,14 +24,14 @@ public final class FairySongEvents {
    @SubscribeEvent
    public static void onPlayerLogout(PlayerLoggedOutEvent event) {
       if (event.getEntity() instanceof ServerPlayer serverPlayer) {
-         FairyLivingSongManager.stopSong(serverPlayer, true);
+         FairyLivingSongManager.stopSong(serverPlayer);
       }
    }
 
    @SubscribeEvent
    public static void onLivingDeath(LivingDeathEvent event) {
       if (event.getEntity() instanceof ServerPlayer serverPlayer) {
-         FairyLivingSongManager.stopSong(serverPlayer, true);
+         FairyLivingSongManager.stopSong(serverPlayer);
       }
    }
 }

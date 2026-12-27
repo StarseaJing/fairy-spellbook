@@ -5,10 +5,10 @@ import cn.blockforge.generated.fairyspellbook.entity.TamableFairyEntity;
 import io.redspace.ironsspellbooks.api.config.DefaultConfig;
 import io.redspace.ironsspellbooks.api.config.SpellConfigManager;
 import io.redspace.ironsspellbooks.api.config.SpellConfigParameter;
-import io.redspace.ironsspellbooks.api.item.IScroll;
 import io.redspace.ironsspellbooks.api.magic.MagicData;
 import io.redspace.ironsspellbooks.api.registry.SchoolRegistry;
 import io.redspace.ironsspellbooks.api.spells.AbstractSpell;
+import io.redspace.ironsspellbooks.api.spells.CastResult;
 import io.redspace.ironsspellbooks.api.spells.CastSource;
 import io.redspace.ironsspellbooks.api.spells.CastType;
 import io.redspace.ironsspellbooks.api.spells.ICastDataSerializable;
@@ -28,7 +28,6 @@ import net.minecraft.sounds.SoundEvent;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
-import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
 
 /**
@@ -107,9 +106,19 @@ public class FairyLivingSongSpell extends AbstractSpell {
 
    @Override
    public int getRecastCount(int spellLevel, LivingEntity caster) {
-      // 这里故意返回 0：铁魔法会给“可重施法术”禁用卷轴施放，而本模组的法术主要靠卷轴使用。
-      // 第二段「主动取消」由 onCast 里手动挂的重施实例实现，这样卷轴和法术书都能正常两段施法。
+      // onCast 手动挂载用于结束歌唱的第二段重施。
       return 0;
+   }
+
+   @Override
+   public CastResult canBeCastedBy(int spellLevel, CastSource castSource, MagicData magicData, Player player) {
+      if (castSource == CastSource.SCROLL) {
+         return new CastResult(
+            CastResult.Type.FAILURE,
+            Component.translatable("message.fairy_spellbook.living_song_scroll_disabled").withStyle(ChatFormatting.RED)
+         );
+      }
+      return super.canBeCastedBy(spellLevel, castSource, magicData, player);
    }
 
    @Override
@@ -178,29 +187,20 @@ public class FairyLivingSongSpell extends AbstractSpell {
 
    @Override
    public void onCast(Level level, int spellLevel, LivingEntity entity, CastSource castSource, MagicData magicData) {
+      if (castSource == CastSource.SCROLL) {
+         return;
+      }
       if (level instanceof ServerLevel serverLevel && entity instanceof ServerPlayer player && magicData != null) {
          PlayerRecasts recasts = magicData.getPlayerRecasts();
          if (recasts != null && recasts.hasRecastForSpell(this)) {
             // 第二段施法：主动取消当前歌唱。重施的递减与冷却结算交给铁魔法自己处理。
-            // 这里不回收卷轴——用卷轴取消时铁魔法会在本次施法后照常扣掉一张卷轴。
-            FairyLivingSongManager.stopSong(player, false);
+            FairyLivingSongManager.stopSong(player);
             player.displayClientMessage(
                Component.translatable("message.fairy_spellbook.living_song_stopped").withStyle(ChatFormatting.GRAY), true
             );
          } else {
             List<TamableFairyEntity> singers = FairyLivingSongManager.findSingers(serverLevel, player);
             if (!singers.isEmpty() && FairyLivingSongManager.startSong(serverLevel, player, singers, spellLevel)) {
-               // 用卷轴起唱时，铁魔法在这次施法结束后会立刻扣掉手里的卷轴；
-               // 先补回一张，让同一张卷轴能用来做第二段「取消」，等歌唱结束（取消或自然结束）再扣。
-               boolean scrollPreserved = false;
-               if (castSource == CastSource.SCROLL && !player.isCreative()) {
-                  ItemStack castingItem = magicData.getPlayerCastingItem();
-                  if (castingItem != null && !castingItem.isEmpty() && castingItem.getItem() instanceof IScroll) {
-                     castingItem.grow(1);
-                     scrollPreserved = true;
-                  }
-               }
-
                FairyLivingSongCastData data = new FairyLivingSongCastData();
                for (TamableFairyEntity fairy : singers) {
                   data.addFairy(fairy.getUUID());
@@ -218,10 +218,6 @@ public class FairyLivingSongSpell extends AbstractSpell {
                   recasts.addRecast(recast, magicData);
                }
 
-               if (scrollPreserved) {
-                  FairyLivingSongManager.markScrollPreserved(player);
-               }
-
                player.displayClientMessage(
                   Component.translatable("message.fairy_spellbook.living_song_started", singers.size()).withStyle(ChatFormatting.GREEN), true
                );
@@ -235,8 +231,7 @@ public class FairyLivingSongSpell extends AbstractSpell {
    @Override
    public void onRecastFinished(ServerPlayer player, RecastInstance recast, RecastResult result, ICastDataSerializable castData) {
       // 重施超时、取消、被驱散等任何情况：结束歌唱并恢复玩家属性。
-      // 主动取消时卷轴已由铁魔法扣过；这里若还有没扣的保留卷轴（如超时结束），会补扣一张。
-      FairyLivingSongManager.stopSong(player, true);
+      FairyLivingSongManager.stopSong(player);
       super.onRecastFinished(player, recast, result, castData);
    }
 }

@@ -343,11 +343,6 @@ public final class FairySpellCaster {
       if (session == null) return;
       state.setMultiCast(null);
       SpellData data = session.getSpellData();
-      try {
-         state.getMagicData().getPlayerRecasts().removeRecast(data.getSpell().getSpellId());
-      } catch (Exception error) {
-         FairySpellbook.LOGGER.debug("Failed to clean up recast for {}", data.getSpell().getSpellId(), error);
-      }
       if (cancelled) fairy.stopCastAnimation();
       long cooldown = cooldownTicks(fairy, data);
       state.setSpellCooldown(session.getSlot(), now + cooldown, cooldown);

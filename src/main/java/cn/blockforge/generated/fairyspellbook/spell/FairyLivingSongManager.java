@@ -3,9 +3,7 @@ package cn.blockforge.generated.fairyspellbook.spell;
 import cn.blockforge.generated.fairyspellbook.data.FairyState;
 import cn.blockforge.generated.fairyspellbook.entity.TamableFairyEntity;
 import cn.blockforge.generated.fairyspellbook.network.SongMusicPacket;
-import io.redspace.ironsspellbooks.api.item.IScroll;
 import io.redspace.ironsspellbooks.api.registry.AttributeRegistry;
-import io.redspace.ironsspellbooks.api.spells.SpellData;
 import io.redspace.ironsspellbooks.capabilities.magic.SummonManager;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -31,8 +29,6 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.entity.ai.attributes.AttributeInstance;
 import net.minecraft.world.entity.ai.attributes.AttributeModifier;
 import net.minecraft.world.entity.ai.attributes.AttributeModifier.Operation;
-import net.minecraft.world.entity.player.Inventory;
-import net.minecraft.world.item.ItemStack;
 import net.neoforged.neoforge.network.PacketDistributor;
 
 /**
@@ -44,7 +40,7 @@ import net.neoforged.neoforge.network.PacketDistributor;
  *   <li>施法者 32 格内的己方宠物、女仆、法术召唤物和未参与歌唱的女仆妖精：只获得和主人一样的加成
  *       （每秒回血、无限夜视、法力恢复与法术冷却缩减属性），不会获得十级生命恢复；法力恢复和冷却缩减写在
  *       铁魔法的属性上，女仆也能获得同样的加成；</li>
- *   <li>音乐播放/停止的同步包，以及施法卷轴的保留与消耗逻辑。</li>
+ *   <li>同步音乐的播放与停止。</li>
  * </ul>
  */
 public final class FairyLivingSongManager {
@@ -107,24 +103,12 @@ public final class FairyLivingSongManager {
       return COOLDOWN_REDUCTION_PER_FAIRY[clampSpellLevel(spellLevel) - 1];
    }
 
-   /** 标记本次歌唱是从卷轴起唱的：卷轴先留着给第二段「取消」用，歌唱结束时再补扣。 */
-   public static void markScrollPreserved(ServerPlayer player) {
-      if (player == null) {
-         return;
-      }
-
-      SongSession session = SESSIONS.get(player.getUUID());
-      if (session != null) {
-         session.preservedScroll = true;
-      }
-   }
-
    public static boolean startSong(ServerLevel level, ServerPlayer caster, List<TamableFairyEntity> fairies, int spellLevel) {
       if (fairies.isEmpty()) {
          return false;
       }
 
-      stopSong(caster, true);
+      stopSong(caster);
       SongSession session = new SongSession(level, level.getGameTime(), clampSpellLevel(spellLevel));
       MobEffectInstance existingNightVision = caster.getEffect(MobEffects.NIGHT_VISION);
       session.preExistingNightVision = existingNightVision != null;
@@ -152,13 +136,7 @@ public final class FairyLivingSongManager {
       return true;
    }
 
-   /**
-    * 结束歌唱。
-    *
-    * @param consumePreservedScroll 若本次歌唱是从卷轴起唱、且卷轴还保留着（主动取消时铁魔法已经扣过了），
-    *                               是否从背包里补扣一张；主动取消传 false，超时/死亡/下线传 true。
-    */
-   public static void stopSong(ServerPlayer player, boolean consumePreservedScroll) {
+   public static void stopSong(ServerPlayer player) {
       if (player == null) {
          return;
       }
@@ -166,10 +144,6 @@ public final class FairyLivingSongManager {
       SongSession session = SESSIONS.remove(player.getUUID());
       if (session == null) {
          return;
-      }
-
-      if (session.preservedScroll && consumePreservedScroll) {
-         consumeSongScroll(player);
       }
 
       // 玩家换维度后，参与歌唱的妖精仍可能留在起唱的世界。
@@ -192,32 +166,6 @@ public final class FairyLivingSongManager {
       removeNightVision(player, session);
    }
 
-   /** 从玩家背包里扣掉一张「生灵颂歌」卷轴（超时等没经过铁魔法扣卷轴的情况）。 */
-   private static void consumeSongScroll(ServerPlayer player) {
-      if (player.isCreative()) {
-         return;
-      }
-
-      Inventory inventory = player.getInventory();
-
-      for (int i = 0; i < inventory.getContainerSize(); i++) {
-         ItemStack stack = inventory.getItem(i);
-         if (isLivingSongScroll(stack)) {
-            stack.shrink(1);
-            return;
-         }
-      }
-   }
-
-   private static boolean isLivingSongScroll(ItemStack stack) {
-      if (stack == null || stack.isEmpty() || !(stack.getItem() instanceof IScroll)) {
-         return false;
-      }
-
-      SpellData data = FairySpellCaster.readScroll(stack);
-      return data != null && data.getSpell() != null && "fairy_spellbook:living_song".equals(data.getSpell().getSpellId());
-   }
-
    public static void tick(ServerPlayer player) {
       SongSession session = SESSIONS.get(player.getUUID());
       if (session == null) {
@@ -225,13 +173,13 @@ public final class FairyLivingSongManager {
       }
 
       if (!(player.level() instanceof ServerLevel level) || level != session.level) {
-         stopSong(player, true);
+         stopSong(player);
          return;
       }
 
       long now = level.getGameTime();
       if (!player.isAlive() || now - session.startTick >= DURATION_TICKS) {
-         stopSong(player, true);
+         stopSong(player);
          return;
       }
 
@@ -258,7 +206,7 @@ public final class FairyLivingSongManager {
 
       int count = session.fairies.size();
       if (count <= 0) {
-         stopSong(player, true);
+         stopSong(player);
          return;
       }
 
@@ -558,7 +506,6 @@ public final class FairyLivingSongManager {
       private final Set<UUID> buffedAllies = new HashSet<>();
       private int tick;
       private int appliedCount;
-      private boolean preservedScroll;
       private boolean preExistingNightVision;
       private int preExistingNightVisionDuration;
       private boolean nightVisionApplied;

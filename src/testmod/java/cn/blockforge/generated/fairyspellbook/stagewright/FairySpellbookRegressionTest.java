@@ -4,19 +4,28 @@ import cn.blockforge.generated.fairyspellbook.FairySpellbook;
 import cn.blockforge.generated.fairyspellbook.data.FairyBoxData;
 import cn.blockforge.generated.fairyspellbook.data.FairyState;
 import cn.blockforge.generated.fairyspellbook.entity.TamableFairyEntity;
+import cn.blockforge.generated.fairyspellbook.spell.FairyLivingSongManager;
+import cn.blockforge.generated.fairyspellbook.spell.FairySpellCaster;
 import io.redspace.ironsspellbooks.api.magic.MagicData;
+import io.redspace.ironsspellbooks.api.registry.AttributeRegistry;
+import io.redspace.ironsspellbooks.api.registry.SpellRegistry;
 import io.redspace.ironsspellbooks.api.spells.CastSource;
 import io.redspace.ironsspellbooks.api.spells.ISpellContainer;
 import io.redspace.ironsspellbooks.api.spells.SpellData;
+import io.redspace.ironsspellbooks.capabilities.magic.PlayerRecasts;
 import io.redspace.ironsspellbooks.entity.spells.ice_tomb.IceTombEntity;
+import io.redspace.ironsspellbooks.registries.ItemRegistry;
 import java.util.List;
 import java.util.UUID;
+import net.magicterra.stagewright.test.Bot;
 import net.magicterra.stagewright.test.Game;
 import net.magicterra.stagewright.test.Plot;
 import net.magicterra.stagewright.test.Scene;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.InteractionResult;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.MoverType;
@@ -48,6 +57,156 @@ class FairySpellbookRegressionTest {
          assertTrue(lootTables.contains(id("chests/bloomwood_cottage_asset")));
          assertTrue(lootTables.contains(id("chests/bloomwood_cottage_snack")));
          return true;
+      });
+   }
+
+   @Test
+   void cirnoFinishesAndInterruptsIcicleMulticastOnDedicatedServer(Game game, @Plot.Size(16) Plot plot) {
+      game.runOnServer(server -> {
+         assertTrue(server.isDedicatedServer());
+         assertThrows(NoSuchMethodException.class, () -> PlayerRecasts.class.getDeclaredMethod("removeRecast", String.class));
+         var level = server.getLevel(plot.dimension());
+         assertNotNull(level);
+         var cirno = FairySpellbook.CIRNO.get().create(level);
+         var target = EntityType.IRON_GOLEM.create(level);
+         assertNotNull(cirno);
+         assertNotNull(target);
+         cirno.setPos(Vec3.atBottomCenterOf(plot.at(4, 5, 4)));
+         target.setPos(Vec3.atBottomCenterOf(plot.at(8, 5, 4)));
+         assertTrue(level.addFreshEntity(cirno));
+         assertTrue(level.addFreshEntity(target));
+         try {
+            var state = cirno.getFairyState();
+            var spell = SpellRegistry.ICICLE_SPELL.get();
+            var data = new SpellData(spell, 1);
+            var scroll = new ItemStack(ItemRegistry.SCROLL.get());
+            ISpellContainer.createScrollContainer(spell, 1, scroll);
+            state.setSpell(0, scroll);
+            state.setSlotMode(0, FairyState.MODE_RANGED);
+
+            assertEquals(FairySpellCaster.CastOutcome.MULTI_STARTED,
+               FairySpellCaster.cast(cirno, state, 0, data, target, false));
+            int remaining = state.getMultiCast().getRemainingSegments();
+            long now = level.getGameTime();
+            for (int i = remaining; i > 0; i--) {
+               var session = state.getMultiCast();
+               assertNotNull(session);
+               assertEquals(i, session.getRemainingSegments());
+               session.setNextSegmentAt(now);
+               FairySpellCaster.tickMultiCast(cirno, state, level);
+            }
+            assertFalse(state.isMultiCasting());
+            assertTrue(state.getSpellReadyAt(0) > now);
+
+            state.setSpellCooldown(0, 0, 0);
+            assertEquals(FairySpellCaster.CastOutcome.MULTI_STARTED,
+               FairySpellCaster.cast(cirno, state, 0, data, target, false));
+            FairySpellCaster.interruptMultiCast(cirno, state, now);
+            assertFalse(state.isMultiCasting());
+            assertTrue(state.getSpellReadyAt(0) > now);
+         } finally {
+            cirno.discard();
+            target.discard();
+         }
+      });
+   }
+
+   @Test
+   void dismissalBookRejectsOtherPlayers(Game game, @Bot.Name("FairyOwner") Bot owner, @Bot.Name("FairyVisitor") Bot visitor) {
+      visitor.clearMessages();
+      game.runOnServer(server -> {
+         var ownerPlayer = server.getPlayerList().getPlayerByName(owner.name());
+         var visitorPlayer = server.getPlayerList().getPlayerByName(visitor.name());
+         assertNotNull(ownerPlayer);
+         assertNotNull(visitorPlayer);
+         var fairy = FairySpellbook.TAMABLE_FAIRY.get().create(ownerPlayer.serverLevel());
+         assertNotNull(fairy);
+         fairy.setPos(ownerPlayer.position());
+         fairy.setOwnerUUID(ownerPlayer.getUUID());
+         fairy.setTame(true, false);
+         var ownerHeld = ownerPlayer.getMainHandItem();
+         var visitorHeld = visitorPlayer.getMainHandItem();
+         try {
+            visitorPlayer.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(FairySpellbook.FAIRY_DISMISS_BOOK.get()));
+            assertTrue(fairy.mobInteract(visitorPlayer, InteractionHand.MAIN_HAND).consumesAction());
+            assertTrue(fairy.isTame());
+            assertEquals(ownerPlayer.getUUID(), fairy.getOwnerUUID());
+
+            ownerPlayer.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(FairySpellbook.FAIRY_DISMISS_BOOK.get()));
+            assertTrue(fairy.mobInteract(ownerPlayer, InteractionHand.MAIN_HAND).consumesAction());
+            assertFalse(fairy.isTame());
+            assertNull(fairy.getOwnerUUID());
+         } finally {
+            ownerPlayer.setItemInHand(InteractionHand.MAIN_HAND, ownerHeld);
+            visitorPlayer.setItemInHand(InteractionHand.MAIN_HAND, visitorHeld);
+            fairy.discard();
+         }
+      });
+      assertTrue(visitor.messages().stream()
+         .anyMatch(message -> message.key().filter("message.fairy_spellbook.dismiss_not_owner"::equals).isPresent()));
+   }
+
+   @Test
+   void livingSongScrollCannotBeCastDirectly(@Bot.Name("FairySinger") Bot bot) {
+      bot.clearMessages();
+      bot.runOnServer(player -> {
+         var spell = FairySpellbook.LIVING_SONG_SPELL.get();
+         var scroll = new ItemStack(ItemRegistry.SCROLL.get());
+         ISpellContainer.createScrollContainer(spell, 1, scroll);
+         var held = player.getMainHandItem();
+         try {
+            player.setItemInHand(InteractionHand.MAIN_HAND, scroll);
+            var result = scroll.use(player.serverLevel(), player, InteractionHand.MAIN_HAND);
+            assertEquals(InteractionResult.FAIL, result.getResult());
+            assertFalse(MagicData.getPlayerMagicData(player).isCasting());
+            assertSame(scroll, player.getMainHandItem());
+            assertEquals(1, scroll.getCount());
+            assertSame(spell, ISpellContainer.get(scroll).getSpellAtIndex(0).getSpell());
+         } finally {
+            player.setItemInHand(InteractionHand.MAIN_HAND, held);
+         }
+      });
+      assertTrue(bot.messages().stream()
+         .anyMatch(message -> message.key().filter("message.fairy_spellbook.living_song_scroll_disabled"::equals).isPresent()));
+   }
+
+   @Test
+   void livingSongStillStartsAndStopsFromSpellbook(@Bot.Name("SongBookCaster") Bot bot) {
+      bot.runOnServer(player -> {
+         var level = player.serverLevel();
+         var singer = FairySpellbook.TAMABLE_FAIRY.get().create(level);
+         assertNotNull(singer);
+         singer.setPos(player.position());
+         singer.setOwnerUUID(player.getUUID());
+         singer.setTame(true, false);
+         assertTrue(level.addFreshEntity(singer));
+         var spell = FairySpellbook.LIVING_SONG_SPELL.get();
+         var magic = MagicData.getPlayerMagicData(player);
+         var maxMana = player.getAttribute(AttributeRegistry.MAX_MANA);
+         assertNotNull(maxMana);
+         double previousMaxMana = maxMana.getBaseValue();
+         float mana = magic.getMana();
+         try {
+            int cost = spell.getManaCost(1);
+            maxMana.setBaseValue(Math.max(previousMaxMana, cost));
+            magic.setMana(cost);
+            var firstCast = spell.canBeCastedBy(1, CastSource.SPELLBOOK, magic, player);
+            assertTrue(firstCast.isSuccess(), () -> String.valueOf(firstCast.message));
+            assertTrue(spell.checkPreCastConditions(level, 1, player, magic));
+            spell.castSpell(level, 1, player, CastSource.SPELLBOOK, true);
+            assertTrue(FairyLivingSongManager.hasSession(player.getUUID()));
+            assertTrue(magic.getPlayerRecasts().hasRecastForSpell(spell));
+
+            assertTrue(spell.canBeCastedBy(1, CastSource.SPELLBOOK, magic, player).isSuccess());
+            spell.castSpell(level, 1, player, CastSource.SPELLBOOK, true);
+            assertFalse(FairyLivingSongManager.hasSession(player.getUUID()));
+            assertFalse(magic.getPlayerRecasts().hasRecastForSpell(spell));
+         } finally {
+            FairyLivingSongManager.stopSong(player);
+            maxMana.setBaseValue(previousMaxMana);
+            magic.setMana(mana);
+            singer.discard();
+         }
       });
    }
 

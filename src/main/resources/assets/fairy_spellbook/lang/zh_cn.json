@@ -1,10 +1,13 @@
 {
   "itemGroup.fairy_spellbook": "妖精魔法书",
   "entity.fairy_spellbook.tamable_fairy": "女仆妖精",
+  "entity.fairy_spellbook.yoru": "夜",
+  "entity.fairy_spellbook.luna": "月",
   "entity.fairy_spellbook.summoned_fairy": "女仆妖精",
   "entity.fairy_spellbook.summoned_cirno": "琪露诺",
   "container.fairy_spellbook.fairy_spell": "女仆妖精",
   "message.fairy_spellbook.tamed": "妖精被驯服了！",
+  "message.fairy_spellbook.special_fairy_contract": "和%s缔结了契约",
   "message.fairy_spellbook.not_owner": "这只妖精已经有主人了",
   "message.fairy_spellbook.healed": "喂了一口，妖精恢复了 %s 点生命",
   "message.fairy_spellbook.sitting": "待机",

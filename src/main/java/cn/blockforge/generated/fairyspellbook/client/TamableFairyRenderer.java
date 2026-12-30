@@ -1,6 +1,8 @@
 package cn.blockforge.generated.fairyspellbook.client;
 
+import cn.blockforge.generated.fairyspellbook.entity.LunaEntity;
 import cn.blockforge.generated.fairyspellbook.entity.TamableFairyEntity;
+import cn.blockforge.generated.fairyspellbook.entity.YoruEntity;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.math.Axis;
 import net.minecraft.client.renderer.entity.MobRenderer;
@@ -13,6 +15,10 @@ import net.minecraft.resources.ResourceLocation;
  */
 public class TamableFairyRenderer extends MobRenderer<TamableFairyEntity, TamableFairyModelWrapper> {
    public static final ResourceLocation MODEL_ID = ResourceLocation.fromNamespaceAndPath("fairy_spellbook", "bedrock/entity/magical_maid_fairy");
+   private static final ResourceLocation LUNA_TEXTURE =
+      ResourceLocation.fromNamespaceAndPath("fairy_spellbook", "textures/entity/maid_fairy/luna.png");
+   private static final ResourceLocation YORU_TEXTURE =
+      ResourceLocation.fromNamespaceAndPath("fairy_spellbook", "textures/entity/maid_fairy/yoru.png");
    private static final int VARIANT_COUNT = 18;
    private static final ResourceLocation[] TEXTURES = createTextures();
 
@@ -33,13 +39,24 @@ public class TamableFairyRenderer extends MobRenderer<TamableFairyEntity, Tamabl
 
    protected void setupRotations(TamableFairyEntity fairy, PoseStack poseStack, float ageInTicks, float rotationYaw, float partialTicks, float scale) {
       super.setupRotations(fairy, poseStack, ageInTicks, rotationYaw, partialTicks, scale);
-      // 歌唱时保持正立静止，不叠加飞行时的前倾姿态。
-      if (!fairy.onGround() && !fairy.isSinging()) {
+      // 唱歌和行礼时保持正立，不叠加飞行时的前倾姿态。
+      if (!fairy.onGround() && !fairy.isSinging() && !fairy.isCurtsying()) {
          poseStack.mulPose(Axis.XN.rotationDegrees(8.0F));
       }
    }
 
+   @Override
+   protected boolean shouldShowName(TamableFairyEntity fairy) {
+      return fairy.hasCustomName() && this.entityRenderDispatcher.crosshairPickEntity == fairy && super.shouldShowName(fairy);
+   }
+
    public ResourceLocation getTextureLocation(TamableFairyEntity entity) {
+      if (entity instanceof LunaEntity) {
+         return LUNA_TEXTURE;
+      }
+      if (entity instanceof YoruEntity) {
+         return YORU_TEXTURE;
+      }
       int index = Math.floorMod(entity.getFairyTypeOrdinal(), VARIANT_COUNT);
       return TEXTURES[index];
    }

@@ -17,8 +17,8 @@ import net.minecraft.world.phys.Vec3;
 public class FairyState {
    public static final int SPELL_SLOT_COUNT = 6;
    public static final int COMBAT_SLOT_COUNT = 4;
-   /** 女仆妖精固定 6 格（4 战斗 + 2 辅助）；琪露诺等固定技能组最多用到这里。 */
-   public static final int MAX_SPELL_SLOTS = 12;
+   /** 普通女仆妖精使用 6 格，特殊妖精最多使用 17 格。 */
+   public static final int MAX_SPELL_SLOTS = 17;
    public static final int MODE_RANGED = 0;
    public static final int MODE_MELEE = 1;
    public static final int MODE_SELF_BUFF = 2;
@@ -90,7 +90,7 @@ public class FairyState {
       return slot >= 0 && slot < this.combatSlotCount;
    }
 
-   /** 设置这只妖精实际使用的槽位布局（女仆妖精是 6/4，琪露诺是 10/8）。 */
+   /** 设置法术槽总数和其中的战斗槽数。 */
    public void setSpellSlotLayout(int totalSlots, int combatSlots) {
       this.spellSlotCount = Math.max(1, Math.min(MAX_SPELL_SLOTS, totalSlots));
       this.combatSlotCount = Math.max(0, Math.min(this.spellSlotCount, combatSlots));

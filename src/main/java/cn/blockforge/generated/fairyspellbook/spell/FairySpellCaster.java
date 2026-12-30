@@ -6,6 +6,7 @@ import cn.blockforge.generated.fairyspellbook.data.FairyHelper;
 import cn.blockforge.generated.fairyspellbook.data.FairyState;
 import cn.blockforge.generated.fairyspellbook.entity.CirnoEntity;
 import cn.blockforge.generated.fairyspellbook.entity.TamableFairyEntity;
+import cn.blockforge.generated.fairyspellbook.entity.YoruEntity;
 import cn.blockforge.generated.fairyspellbook.event.FairyBehaviour;
 import io.redspace.ironsspellbooks.api.item.IScroll;
 import io.redspace.ironsspellbooks.api.magic.MagicData;
@@ -19,6 +20,7 @@ import io.redspace.ironsspellbooks.api.spells.ISpellContainer;
 import io.redspace.ironsspellbooks.api.spells.SpellData;
 import io.redspace.ironsspellbooks.api.util.Utils;
 import io.redspace.ironsspellbooks.capabilities.magic.SummonManager;
+import io.redspace.ironsspellbooks.capabilities.magic.SyncedSpellData;
 import io.redspace.ironsspellbooks.capabilities.magic.TargetEntityCastData;
 import io.redspace.ironsspellbooks.entity.mobs.IMagicSummon;
 import io.redspace.ironsspellbooks.entity.spells.target_area.TargetedAreaEntity;
@@ -49,7 +51,7 @@ public final class FairySpellCaster {
    private static final int CONTINUOUS_CAST_TICK_INTERVAL = 10;
    /** 近战槽位的法术不再跳过吟唱，统一吟唱 0.25 秒（5 tick）。 */
    private static final int MELEE_CAST_TIME_TICKS = 5;
-   private static final int MULTI_CAST_SEGMENT_INTERVAL_TICKS = 15;
+   private static final int MULTI_CAST_SEGMENT_INTERVAL_TICKS = 11;
    private static final double MULTI_MELEE_CAST_RANGE = 3.5;
    private static final int TARGET_LOST_GRACE_TICKS = 10;
    private static final int SUMMON_RECALL_OUT_OF_COMBAT_TICKS = 200;
@@ -128,17 +130,7 @@ public final class FairySpellCaster {
          setupTargetData(fairy, spell, target, magic);
          if (!spell.checkPreCastConditions(level, rank, fairy, magic)) return CastOutcome.FAILED;
 
-         CastType type = spell.getCastType();
-         boolean channel = type == CastType.CONTINUOUS;
-         int duration = 0;
-         if (channel) {
-            duration = Math.max(1, spell.getEffectiveCastTime(rank, fairy));
-         } else if (melee) {
-            // 近战法术同样走吟唱：固定 0.25 秒，不受施法速度属性影响。
-            duration = MELEE_CAST_TIME_TICKS;
-         } else if (type == CastType.LONG) {
-            duration = Math.max(0, spell.getEffectiveCastTime(rank, fairy));
-         }
+         int duration = castDuration(fairy, state, slot, spell, rank, melee, recast);
          magic.initiateCast(spell, rank, duration, CastSource.MOB, "mainhand");
          started = true;
          spell.onServerPreCast(level, rank, fairy, magic);
@@ -160,6 +152,21 @@ public final class FairySpellCaster {
             magic.resetCastingState();
          }
       }
+   }
+
+   private static int castDuration(TamableFairyEntity fairy, FairyState state, int slot, AbstractSpell spell,
+      int rank, boolean melee, @Nullable FairyState.MultiCastSession recast) {
+      CastType type = spell.getCastType();
+      if (type == CastType.CONTINUOUS) {
+         return Math.max(1, spell.getEffectiveCastTime(rank, fairy));
+      }
+      if (slot >= 0 && fairy.skipsSpellChant(state.isCombatSlot(slot), state.getSlotMode(slot))) {
+         return 0;
+      }
+
+      int duration = melee ? MELEE_CAST_TIME_TICKS
+         : type == CastType.LONG ? Math.max(0, spell.getEffectiveCastTime(rank, fairy)) : 0;
+      return recast == null ? duration : Math.min(duration, recast.getSegmentIntervalTicks());
    }
 
    private static void complete(TamableFairyEntity fairy, SpellData data, boolean cancelled) {
@@ -199,6 +206,10 @@ public final class FairySpellCaster {
       // 召唤物要在收尾之前统计：complete() 会重置施法数据，召唤会话不能跟着一起丢。
       Set<UUID> summons = collectNewSummons(fairy, before);
       complete(fairy, data, false);
+      if (fairy instanceof YoruEntity yoru && YoruEntity.BLOOD_STEP.equals(spell.getSpellId())
+         && fairy.level() instanceof ServerLevel level) {
+         castYoruAcupuncture(yoru, level, resolveTarget(level, targetId));
+      }
       long now = fairy.level().getGameTime();
       if (isSummonSpell(spell, summons)) {
          state.setSummonSession(new FairyState.SummonSession(slot, data, summons));
@@ -211,6 +222,40 @@ public final class FairySpellCaster {
       }
       if (recast != null) finishMultiCast(fairy, state, now, false);
       return CastOutcome.COMPLETED;
+   }
+
+   private static void castYoruAcupuncture(YoruEntity yoru, ServerLevel level, @Nullable LivingEntity target) {
+      if (!isValidCastTarget(yoru, target) || FairyHelper.isAlly(yoru, target)
+         || FairyConfig.isBlacklisted(YoruEntity.ACUPUNCTURE)) {
+         return;
+      }
+
+      AbstractSpell spell = SpellRegistry.getSpell(YoruEntity.ACUPUNCTURE);
+      if (spell == null || spell == SpellRegistry.none()) {
+         return;
+      }
+
+      // Keep the follow-up separate from Blood Step's teleport data and recast state.
+      MagicData magic = new MagicData(true);
+      magic.setSyncedData(new SyncedSpellData(yoru));
+      int rank = spell.getMaxLevel();
+      try {
+         faceTarget(yoru, target);
+         setupTargetData(yoru, spell, target, magic);
+         if (!spell.checkPreCastConditions(level, rank, yoru, magic)) {
+            return;
+         }
+
+         magic.initiateCast(spell, rank, 0, CastSource.MOB, "mainhand");
+         spell.onServerPreCast(level, rank, yoru, magic);
+         spell.onCast(level, rank, yoru, CastSource.MOB, magic);
+         spell.onServerCastComplete(level, rank, yoru, magic, false);
+      } catch (Exception error) {
+         FairySpellbook.LOGGER.debug("Failed to cast Yoru's Acupuncture follow-up", error);
+      } finally {
+         discardPendingTargetArea(magic);
+         magic.resetCastingState();
+      }
    }
 
    public static void tickContinuousCast(TamableFairyEntity fairy, FairyState state, ServerLevel level) {
@@ -320,14 +365,19 @@ public final class FairySpellCaster {
       }
       session.setTargetLostAt(-1L);
       if (target != null) faceTarget(fairy, target);
-      if (session.isMelee() && (now < session.getNextSegmentAt() || target != null && fairy.distanceTo(target) > MULTI_MELEE_CAST_RANGE)) {
-         if (state.getStance(now) == FairyState.STANCE_ORBIT || now >= session.getNextSegmentAt()) {
+      SpellData data = session.getSpellData();
+      AbstractSpell spell = data.getSpell();
+      int chant = spell.getCastType() == CastType.CONTINUOUS ? 0
+         : castDuration(fairy, state, slot, spell, Math.max(1, data.getLevel()), session.isMelee(), session);
+      long nextStart = session.getNextSegmentAt() - chant;
+      if (session.isMelee() && (now < nextStart || target != null && fairy.distanceTo(target) > MULTI_MELEE_CAST_RANGE)) {
+         if (state.getStance(now) == FairyState.STANCE_ORBIT || now >= nextStart) {
             state.setStance(FairyState.STANCE_DASH, now + 80L);
          }
          return;
       }
-      if (now < session.getNextSegmentAt()) return;
-      if (startCast(fairy, state, level, slot, session.getSpellData(), target, session.isMelee(), session) == CastOutcome.FAILED) {
+      if (now < nextStart) return;
+      if (startCast(fairy, state, level, slot, data, target, session.isMelee(), session) == CastOutcome.FAILED) {
          finishMultiCast(fairy, state, now, true);
       }
    }
@@ -346,7 +396,7 @@ public final class FairySpellCaster {
       if (cancelled) fairy.stopCastAnimation();
       long cooldown = cooldownTicks(fairy, data);
       state.setSpellCooldown(session.getSlot(), now + cooldown, cooldown);
-      FairyBehaviour.onMultiCastFinished(state, now, !cancelled && session.isMelee());
+      FairyBehaviour.onCastFinished(fairy, state, now, !cancelled && session.isMelee());
    }
 
    private static int multiCastSegments(AbstractSpell spell, int spellLevel, TamableFairyEntity fairy) {
@@ -388,7 +438,7 @@ public final class FairySpellCaster {
       } else {
          long cooldown = cooldownTicks(fairy, data);
          state.setSpellCooldown(session.getSlot(), now + cooldown, cooldown);
-         FairyBehaviour.onContinuousCastFinished(state, now, !cancelled && session.isMelee());
+         FairyBehaviour.onCastFinished(fairy, state, now, !cancelled && session.isMelee());
       }
    }
 
@@ -410,10 +460,15 @@ public final class FairySpellCaster {
          }
       }
 
+      if (fairy instanceof YoruEntity) {
+         return null;
+      }
+
       List<LivingEntity> candidates = level.getEntitiesOfClass(
          LivingEntity.class,
          fairy.getBoundingBox().inflate(TARGET_SEARCH_RANGE),
-         entity -> entity instanceof Enemy && entity != fairy && FairyHelper.isCombatAlive(entity) && !FairyHelper.isAlly(fairy, entity)
+         entity -> entity instanceof Enemy && entity != fairy && FairyHelper.isCombatAlive(entity)
+            && !FairyHelper.isAlly(fairy, entity) && !FairyConfig.isAutoAttackBlacklisted(entity.getType())
       );
       LivingEntity best = null;
       double bestDistance = Double.MAX_VALUE;
@@ -618,7 +673,7 @@ public final class FairySpellCaster {
 
          double multiplier = (Double)FairyConfig.COOLDOWN_MULTIPLIER.get();
          double cdrFactor = cooldownFactor(fairy);
-         return Math.max(0L, Math.round((double)base * multiplier * cdrFactor));
+         return Math.max(0L, Math.round((double)base * multiplier * fairy.getSpellCooldownMultiplier() * cdrFactor));
       } else {
          return 0L;
       }

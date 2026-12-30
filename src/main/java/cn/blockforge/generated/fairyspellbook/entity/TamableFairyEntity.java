@@ -32,6 +32,7 @@ import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.core.particles.SimpleParticleType;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.network.syncher.EntityDataAccessor;
 import net.minecraft.network.syncher.EntityDataSerializers;
 import net.minecraft.network.syncher.SynchedEntityData;
@@ -52,6 +53,7 @@ import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LightningBolt;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
+import net.minecraft.world.entity.MoverType;
 import net.minecraft.world.entity.Pose;
 import net.minecraft.world.entity.TamableAnimal;
 import net.minecraft.world.entity.ai.attributes.AttributeInstance;
@@ -71,6 +73,7 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.phys.Vec3;
 
 public class TamableFairyEntity extends TamableAnimal implements RangedAttackMob, FlyingAnimal {
    private static final ResourceLocation BABY_SPEED_ID = ResourceLocation.fromNamespaceAndPath(FairySpellbook.MOD_ID, "baby_speed");
@@ -92,12 +95,14 @@ public class TamableFairyEntity extends TamableAnimal implements RangedAttackMob
    private static final double BASE_MAX_HEALTH = 20.0;
    private static final double LIGHTNING_HEALTH_BONUS = 20.0;
    private static final int LIGHTNING_STRIKE_COOLDOWN_TICKS = 60;
+   public static final int CURTSY_DURATION_TICKS = 90;
    private static final EntityDataAccessor<Integer> DATA_FAIRY_TYPE = SynchedEntityData.defineId(TamableFairyEntity.class, EntityDataSerializers.INT);
    private static final EntityDataAccessor<Boolean> DATA_BABY_ID = SynchedEntityData.defineId(TamableFairyEntity.class, EntityDataSerializers.BOOLEAN);
    private static final EntityDataAccessor<Byte> DATA_BEHAVIOUR = SynchedEntityData.defineId(TamableFairyEntity.class, EntityDataSerializers.BYTE);
    private static final EntityDataAccessor<Boolean> DATA_COMBAT_LOCKED = SynchedEntityData.defineId(TamableFairyEntity.class, EntityDataSerializers.BOOLEAN);
    /** 正在唱「生灵颂歌」时播放的动画编号：0 表示没在唱，1/2/3/4 对应 iss.singing1~4。 */
    private static final EntityDataAccessor<Integer> DATA_SINGING_ANIM = SynchedEntityData.defineId(TamableFairyEntity.class, EntityDataSerializers.INT);
+   private static final EntityDataAccessor<Long> DATA_CURTSY_END = SynchedEntityData.defineId(TamableFairyEntity.class, EntityDataSerializers.LONG);
    private final FairyState fairyState = new FairyState();
    /** 法术召唤出来的妖精还剩多少 tick 就要消失。 */
    private int summonedTicksLeft;
@@ -139,7 +144,6 @@ public class TamableFairyEntity extends TamableAnimal implements RangedAttackMob
          fairy.setBaby(wild.isBaby());
          if (wild.hasCustomName()) {
             fairy.setCustomName(wild.getCustomName());
-            fairy.setCustomNameVisible(wild.isCustomNameVisible());
          }
 
          fairy.tame(owner);
@@ -149,6 +153,7 @@ public class TamableFairyEntity extends TamableAnimal implements RangedAttackMob
          fairy.setNoGravity(true);
          float healthRatio = wild.getMaxHealth() > 0.0F ? wild.getHealth() / wild.getMaxHealth() : 1.0F;
          fairy.setHealth(Math.max(1.0F, Math.min(fairy.getMaxHealth(), fairy.getMaxHealth() * healthRatio)));
+         fairy.startCurtsy(owner);
          if (!level.addFreshEntity(fairy)) {
             return null;
          }
@@ -191,6 +196,7 @@ public class TamableFairyEntity extends TamableAnimal implements RangedAttackMob
       builder.define(DATA_BEHAVIOUR, (byte)0);
       builder.define(DATA_COMBAT_LOCKED, false);
       builder.define(DATA_SINGING_ANIM, 0);
+      builder.define(DATA_CURTSY_END, 0L);
       builder.define(DATA_CAST, new CompoundTag());
    }
 
@@ -238,7 +244,19 @@ public class TamableFairyEntity extends TamableAnimal implements RangedAttackMob
    }
 
    public void tick() {
+      boolean curtsying = this.isCurtsying();
+      if (curtsying) {
+         this.setDeltaMovement(Vec3.ZERO);
+      }
       super.tick();
+      if (curtsying) {
+         this.setDeltaMovement(Vec3.ZERO);
+         if (this.level() instanceof ServerLevel && this.getOwner() instanceof Player player) {
+            this.faceCurtsyPlayer(player);
+         }
+         return;
+      }
+
       if (this.level() instanceof ServerLevel serverLevel) {
          if (this.isSummonedFairy() && !this.tickSummoned(serverLevel)) {
             return;
@@ -251,6 +269,45 @@ public class TamableFairyEntity extends TamableAnimal implements RangedAttackMob
          float yaw = this.getYRot();
          this.yBodyRot = yaw;
          this.yBodyRotO = this.yRotO;
+      }
+   }
+
+   private void startCurtsy(Player player) {
+      this.getNavigation().stop();
+      this.setDeltaMovement(Vec3.ZERO);
+      this.faceCurtsyPlayer(player);
+      this.entityData.set(DATA_CURTSY_END, this.level().getGameTime() + CURTSY_DURATION_TICKS);
+   }
+
+   private void faceCurtsyPlayer(Player player) {
+      double dx = player.getX() - this.getX();
+      double dz = player.getZ() - this.getZ();
+      if (dx * dx + dz * dz < 0.0001) {
+         return;
+      }
+      float yaw = (float)(Math.toDegrees(Math.atan2(dz, dx)) - 90.0);
+      this.setYRot(yaw);
+      this.yBodyRot = yaw;
+      this.setYHeadRot(yaw);
+   }
+
+   public long getCurtsyTicksLeft() {
+      return Math.max(0L, this.entityData.get(DATA_CURTSY_END) - this.level().getGameTime());
+   }
+
+   public boolean isCurtsying() {
+      return this.getCurtsyTicksLeft() > 0L;
+   }
+
+   @Override
+   public boolean isEffectiveAi() {
+      return super.isEffectiveAi() && !this.isCurtsying();
+   }
+
+   @Override
+   public void move(MoverType type, Vec3 movement) {
+      if (!this.isCurtsying()) {
+         super.move(type, movement);
       }
    }
 
@@ -292,6 +349,10 @@ public class TamableFairyEntity extends TamableAnimal implements RangedAttackMob
       // 用法术召唤出来的妖精不能交互：不能开界面、不能喂食、不能收进妖精之匣、也不能被解雇。
       if (this.isSummonedFairy()) {
          return InteractionResult.PASS;
+      }
+
+      if (this.isCurtsying()) {
+         return InteractionResult.sidedSuccess(this.level().isClientSide);
       }
 
       ItemStack held = player.getItemInHand(hand);
@@ -453,10 +514,15 @@ public class TamableFairyEntity extends TamableAnimal implements RangedAttackMob
          this.setCombatLocked(false);
          state.setStance(0, 0L);
          this.setPersistenceRequired();
+         this.startCurtsy(player);
          serverLevel.sendParticles(ParticleTypes.HEART, this.getX(), this.getY() + 0.7, this.getZ(), 8, 0.4, 0.4, 0.4, 0.02);
          FairyAdvancements.award(player, FairyAdvancements.FAIRY_CONTRACT);
-         player.displayClientMessage(Component.translatable("message.fairy_spellbook.tamed").withStyle(ChatFormatting.LIGHT_PURPLE), true);
+         player.displayClientMessage(this.getTamingSuccessMessage().withStyle(ChatFormatting.LIGHT_PURPLE), true);
       }
+   }
+
+   protected MutableComponent getTamingSuccessMessage() {
+      return Component.translatable("message.fairy_spellbook.tamed");
    }
 
    private void healByHand(Player player, ItemStack held) {
@@ -475,7 +541,7 @@ public class TamableFairyEntity extends TamableAnimal implements RangedAttackMob
       player.displayClientMessage(Component.translatable("message.fairy_spellbook.healed", new Object[]{healed}).withStyle(ChatFormatting.LIGHT_PURPLE), true);
    }
 
-   private void cycleBehaviour(Player player) {
+   protected final void cycleBehaviour(Player player) {
       int next = this.fairyState.nextBehaviour();
       this.setBehaviour(next);
       if (next == 1) {
@@ -814,6 +880,18 @@ public class TamableFairyEntity extends TamableAnimal implements RangedAttackMob
 
    /** 是否使用固定技能组（死亡时不掉落、读档时由实体自己重建）。 */
    public boolean hasFixedSpellLoadout() {
+      return false;
+   }
+
+   public int getSpellCastIntervalTicks() {
+      return FairyConfig.CAST_INTERVAL_TICKS.get();
+   }
+
+   public double getSpellCooldownMultiplier() {
+      return 1.0;
+   }
+
+   public boolean skipsSpellChant(boolean combatSlot, int slotMode) {
       return false;
    }
 

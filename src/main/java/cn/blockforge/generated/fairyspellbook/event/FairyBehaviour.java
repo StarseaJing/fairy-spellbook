@@ -6,6 +6,7 @@ import cn.blockforge.generated.fairyspellbook.config.FairyConfig;
 import cn.blockforge.generated.fairyspellbook.data.FairyHelper;
 import cn.blockforge.generated.fairyspellbook.data.FairyState;
 import cn.blockforge.generated.fairyspellbook.entity.CirnoEntity;
+import cn.blockforge.generated.fairyspellbook.entity.SpecialFairyEntity;
 import cn.blockforge.generated.fairyspellbook.entity.TamableFairyEntity;
 import cn.blockforge.generated.fairyspellbook.spell.FairySpellCaster;
 import cn.blockforge.generated.fairyspellbook.spell.PerfectFreezeSpell;
@@ -218,7 +219,7 @@ public final class FairyBehaviour {
                      FairySpellCaster.tickMultiCast(fairy, state, level);
                   } else if (state.isContinuousCasting()) {
                      FairySpellCaster.tickContinuousCast(fairy, state, level);
-                  } else if (staggeredTick % 4 == 0) {
+                  } else if (fairy instanceof SpecialFairyEntity || staggeredTick % 4 == 0) {
                      tryCast(fairy, state, level, owner, target);
                   }
 
@@ -399,7 +400,7 @@ public final class FairyBehaviour {
          FairySpellCaster.tickMultiCast(fairy, state, level);
       } else if (state.isContinuousCasting()) {
          FairySpellCaster.tickContinuousCast(fairy, state, level);
-      } else if (staggeredTick % 4 == 0) {
+      } else if (fairy instanceof SpecialFairyEntity || staggeredTick % 4 == 0) {
          tryCast(fairy, state, level, null, target);
       }
 
@@ -423,7 +424,8 @@ public final class FairyBehaviour {
          .getEntitiesOfClass(
             LivingEntity.class,
             fairy.getBoundingBox().inflate(range),
-            entity -> entity instanceof Enemy && FairyHelper.isAttackableTarget(entity) && entity != fairy && !FairyHelper.isAlly(fairy, entity)
+            entity -> entity instanceof Enemy && FairyHelper.isAttackableTarget(entity)
+               && entity != fairy && !FairyHelper.isAlly(fairy, entity) && !FairyConfig.isAutoAttackBlacklisted(entity.getType())
          );
       LivingEntity best = null;
       double bestDistance = Double.MAX_VALUE;
@@ -543,7 +545,7 @@ public final class FairyBehaviour {
 
       long now = level.getGameTime();
       // 生命值低于 20% 时，不管下一次施法间隔有没有到，优先尝试「自愈」法术
-      if (fairy.getHealth() < fairy.getMaxHealth()
+      if (!(fairy instanceof SpecialFairyEntity) && fairy.getHealth() < fairy.getMaxHealth()
          && (double)FairyHelper.healthRatio(fairy) < LOW_HEALTH_SELF_HEAL_PRIORITY) {
          List<Integer> selfHealSlots = readySlots(state, now, FairyBehaviour.Kind.SELF_HEAL);
          if (!selfHealSlots.isEmpty() && castAny(fairy, state, selfHealSlots, fairy, now)) {
@@ -745,12 +747,12 @@ public final class FairyBehaviour {
             if (outcome == FairySpellCaster.CastOutcome.COMPLETED) {
                long cooldown = FairySpellCaster.cooldownTicks(fairy, data);
                state.setSpellCooldown(slot, now + cooldown, cooldown);
-               state.setNextCastAt(now + (long)((Integer)FairyConfig.CAST_INTERVAL_TICKS.get()).intValue());
+               state.setNextCastAt(now + fairy.getSpellCastIntervalTicks());
                if (melee) {
                   state.setStance(2, now + 40L);
                }
             } else if (outcome == FairySpellCaster.CastOutcome.MULTI_STARTED) {
-               state.setNextCastAt(now + (long)((Integer)FairyConfig.CAST_INTERVAL_TICKS.get()).intValue());
+               state.setNextCastAt(now + fairy.getSpellCastIntervalTicks());
                if (melee) {
                   state.setStance(2, now + 40L);
                }
@@ -761,15 +763,8 @@ public final class FairyBehaviour {
       }
    }
 
-   public static void onContinuousCastFinished(FairyState state, long now, boolean melee) {
-      state.setNextCastAt(now + (long)((Integer)FairyConfig.CAST_INTERVAL_TICKS.get()).intValue());
-      if (melee) {
-         state.setStance(2, now + 40L);
-      }
-   }
-
-   public static void onMultiCastFinished(FairyState state, long now, boolean melee) {
-      state.setNextCastAt(now + (long)((Integer)FairyConfig.CAST_INTERVAL_TICKS.get()).intValue());
+   public static void onCastFinished(TamableFairyEntity fairy, FairyState state, long now, boolean melee) {
+      state.setNextCastAt(now + fairy.getSpellCastIntervalTicks());
       if (melee) {
          state.setStance(2, now + 40L);
       }

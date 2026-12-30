@@ -60,6 +60,15 @@ public final class FairyAnimations {
 
    public record Frame(Anim animation, float seconds) {}
 
+   @Nullable
+   public static Frame curtsyFrame(long ticksLeft, float partialTick) {
+      Map<String, Anim> loaded = load();
+      Anim clip = loaded == null ? null : loaded.get("curtsy");
+      if (clip == null) return null;
+      float seconds = clip.length - (ticksLeft - partialTick) / 20.0F;
+      return new Frame(clip, Math.max(0.0F, seconds));
+   }
+
    /** 按法术声明的生物动作分段查找；不使用玩家动作、近战动作或按法术类型猜测的替代动作。 */
    @Nullable
    public static Frame castFrame(cn.blockforge.generated.fairyspellbook.entity.TamableFairyEntity fairy, float partialTick) {

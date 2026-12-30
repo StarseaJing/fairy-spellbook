@@ -1,11 +1,16 @@
 package cn.blockforge.generated.fairyspellbook.stagewright;
 
 import cn.blockforge.generated.fairyspellbook.FairySpellbook;
+import cn.blockforge.generated.fairyspellbook.config.FairyConfig;
 import cn.blockforge.generated.fairyspellbook.data.FairyBoxData;
 import cn.blockforge.generated.fairyspellbook.data.FairyState;
+import cn.blockforge.generated.fairyspellbook.effect.FairyIceTomb;
 import cn.blockforge.generated.fairyspellbook.entity.TamableFairyEntity;
+import cn.blockforge.generated.fairyspellbook.entity.YoruEntity;
+import cn.blockforge.generated.fairyspellbook.event.FairyBehaviour;
 import cn.blockforge.generated.fairyspellbook.spell.FairyLivingSongManager;
 import cn.blockforge.generated.fairyspellbook.spell.FairySpellCaster;
+import com.github.tartaricacid.touhoulittlemaid.entity.monster.EntityFairy;
 import io.redspace.ironsspellbooks.api.magic.MagicData;
 import io.redspace.ironsspellbooks.api.registry.AttributeRegistry;
 import io.redspace.ironsspellbooks.api.registry.SpellRegistry;
@@ -13,7 +18,11 @@ import io.redspace.ironsspellbooks.api.spells.CastSource;
 import io.redspace.ironsspellbooks.api.spells.ISpellContainer;
 import io.redspace.ironsspellbooks.api.spells.SpellData;
 import io.redspace.ironsspellbooks.capabilities.magic.PlayerRecasts;
+import io.redspace.ironsspellbooks.capabilities.magic.TargetEntityCastData;
+import io.redspace.ironsspellbooks.damage.DamageSources;
 import io.redspace.ironsspellbooks.entity.spells.ice_tomb.IceTombEntity;
+import io.redspace.ironsspellbooks.entity.spells.blood_needle.BloodNeedle;
+import io.redspace.ironsspellbooks.entity.spells.snowball.FrostField;
 import io.redspace.ironsspellbooks.registries.ItemRegistry;
 import java.util.List;
 import java.util.UUID;
@@ -21,8 +30,11 @@ import net.magicterra.stagewright.test.Bot;
 import net.magicterra.stagewright.test.Game;
 import net.magicterra.stagewright.test.Plot;
 import net.magicterra.stagewright.test.Scene;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.contents.TranslatableContents;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
@@ -211,7 +223,7 @@ class FairySpellbookRegressionTest {
    }
 
    @Test
-   void perfectFreezeDamagesAndProtectsItsIceTomb(Game game, @Plot.Size(48) Plot plot) {
+   void perfectFreezeAllowsAttacksThroughItsIceTomb(Game game, @Plot.Size(48) Plot plot) {
       game.runOnServer(server -> {
          var level = server.getLevel(plot.dimension());
          assertNotNull(level);
@@ -231,7 +243,17 @@ class FairySpellbookRegressionTest {
             assertNotNull(debuff);
             assertEquals(1, debuff.getAmplifier());
             var tomb = assertInstanceOf(IceTombEntity.class, target.getVehicle());
-            assertFalse(tomb.hurt(level.damageSources().mobAttack(caster), 100));
+            target.invulnerableTime = 0;
+            float frozenHealth = target.getHealth();
+            assertTrue(tomb.hurt(level.damageSources().mobAttack(caster), 10));
+            assertTrue(target.getHealth() < frozenHealth);
+            assertFalse(tomb.isRemoved());
+            assertSame(tomb, target.getVehicle());
+
+            target.invulnerableTime = 0;
+            frozenHealth = target.getHealth();
+            assertTrue(target.hurt(level.damageSources().mobAttack(caster), 5));
+            assertTrue(target.getHealth() < frozenHealth);
             assertSame(tomb, target.getVehicle());
             tomb.discard();
          } finally {
@@ -239,6 +261,605 @@ class FairySpellbookRegressionTest {
             caster.discard();
          }
       });
+   }
+
+   @Test
+   void lunaUsesFixedLoadoutAndEldritchBlastReleasesEveryElevenTicks(Game game, @Plot.Size(24) Plot plot) {
+      game.runOnServer(server -> {
+         var level = server.getLevel(plot.dimension());
+         assertNotNull(level);
+         var luna = FairySpellbook.LUNA.get().create(level);
+         var target = EntityType.IRON_GOLEM.create(level);
+         assertNotNull(luna);
+         assertNotNull(target);
+         luna.setPos(Vec3.atBottomCenterOf(plot.at(6, 5, 6)));
+         target.setPos(Vec3.atBottomCenterOf(plot.at(11, 5, 6)));
+         assertTrue(level.addFreshEntity(luna));
+         assertTrue(level.addFreshEntity(target));
+         try {
+            var state = luna.getFairyState();
+            assertEquals(120.0F, luna.getMaxHealth());
+            assertEquals(120.0F, luna.getHealth());
+            assertEquals(20, luna.getArmorValue());
+            assertTrue(state.isAutoAttackEnabled());
+            assertNull(luna.getTarget());
+            assertEquals(5, luna.getSpellCastIntervalTicks());
+            assertEquals(17, state.getSpellSlotCount());
+            assertEquals(14, state.getCombatSlotCount());
+            assertEquals(FairyState.MODE_MELEE, state.getSlotMode(7));
+            assertEquals(FairyState.MODE_SELF_BUFF, state.getSlotMode(10));
+            assertEquals(FairyState.MODE_SELF_HEAL, state.getSlotMode(14));
+            assertEquals(FairyState.MODE_HEAL, state.getSlotMode(15));
+
+            for (int slot : new int[]{2, 3, 4, 6, 10, 11, 12, 13, 14, 15, 16}) {
+               var data = FairySpellCaster.readScroll(state.getSpell(slot));
+               assertNotNull(data, "Missing Iron's spell in slot " + slot);
+               assertEquals(data.getSpell().getMaxLevel(), data.getLevel());
+            }
+
+            var optional = List.of("apprenticecodex:lightning_arrow", "peyroscythe:black_fireball",
+               "apprenticecodex:moon_light", "apprenticecodex:shiden", "apprenticecodex:slash_blade");
+            int[] optionalSlots = {0, 5, 7, 8, 9};
+            for (int i = 0; i < optionalSlots.length; i++) {
+               int slot = optionalSlots[i];
+               var registered = SpellRegistry.getSpell(ResourceLocation.parse(optional.get(i)));
+               var assigned = FairySpellCaster.readScroll(state.getSpell(slot));
+               if (registered == null || registered == SpellRegistry.none()) {
+                  assertNull(assigned, optional.get(i));
+               } else {
+                  assertNotNull(assigned, optional.get(i));
+                  assertSame(registered, assigned.getSpell());
+                  assertEquals(registered.getMaxLevel(), assigned.getLevel());
+               }
+            }
+
+            assertEquals("irons_spellbooks:lightning_bolt", FairySpellCaster.readScroll(state.getSpell(4)).getSpell().getSpellId());
+            assertEquals("irons_spellbooks:counterspell", FairySpellCaster.readScroll(state.getSpell(6)).getSpell().getSpellId());
+            assertEquals(FairyState.MODE_RANGED, state.getSlotMode(6));
+            var data = FairySpellCaster.readScroll(state.getSpell(1));
+            assertNotNull(data);
+            assertSame(SpellRegistry.ELDRITCH_BLAST_SPELL.get(), data.getSpell());
+            assertEquals(1, data.getLevel());
+            var ordinary = FairySpellbook.TAMABLE_FAIRY.get().create(level);
+            assertNotNull(ordinary);
+            assertEquals(Math.round(FairySpellCaster.cooldownTicks(ordinary, data) * 0.25),
+               FairySpellCaster.cooldownTicks(luna, data));
+            ordinary.discard();
+
+            assertEquals(FairySpellCaster.CastOutcome.MULTI_STARTED,
+               FairySpellCaster.cast(luna, state, 1, data, target, false));
+            var session = state.getMultiCast();
+            long now = level.getGameTime();
+            assertEquals(now + 11, session.getNextSegmentAt());
+            assertEquals(11, session.getSegmentIntervalTicks());
+            FairySpellCaster.tickMultiCast(luna, state, level);
+            assertSame(session, state.getMultiCast());
+            session.setNextSegmentAt(now);
+            FairySpellCaster.tickMultiCast(luna, state, level);
+            assertEquals(now + 11, state.getMultiCast().getNextSegmentAt());
+
+            FairySpellCaster.interruptMultiCast(luna, state, now);
+            assertEquals(now + 5, state.getNextCastAt());
+            luna.setHealth(1);
+            var heal = FairySpellCaster.readScroll(state.getSpell(14));
+            assertEquals(FairySpellCaster.CastOutcome.MULTI_STARTED,
+               FairySpellCaster.cast(luna, state, 14, heal, luna, false));
+            assertFalse(state.isContinuousCasting());
+            assertTrue(luna.getHealth() > 1);
+            int extraCasts = state.getMultiCast().getRemainingSegments();
+            assertTrue(extraCasts == 1 || extraCasts == 2);
+            for (int remaining = extraCasts; remaining > 0; remaining--) {
+               var healSession = state.getMultiCast();
+               assertEquals(remaining, healSession.getRemainingSegments());
+               assertEquals(5, healSession.getSegmentIntervalTicks());
+               assertEquals(now + 5, healSession.getNextSegmentAt());
+               FairySpellCaster.tickMultiCast(luna, state, level);
+               assertSame(healSession, state.getMultiCast());
+
+               float health = luna.getHealth();
+               healSession.setNextSegmentAt(now);
+               FairySpellCaster.tickMultiCast(luna, state, level);
+               assertTrue(luna.getHealth() > health);
+            }
+            assertFalse(state.isMultiCasting());
+            assertTrue(state.getSpellReadyAt(14) > now);
+         } finally {
+            luna.discard();
+            target.discard();
+         }
+      });
+   }
+
+   @Test
+   void lunaOwnerCanCycleBehaviour(Game game, @Bot.Name("LunaOwner") Bot bot, @Bot.Name("LunaVisitor") Bot visitor) {
+      UUID id = bot.onServer(player -> {
+         var luna = FairySpellbook.LUNA.get().create(player.serverLevel());
+         assertNotNull(luna);
+         luna.setPos(player.position());
+         assertTrue(player.serverLevel().addFreshEntity(luna));
+         var held = player.getMainHandItem();
+         double chance = FairyConfig.TAME_CHANCE.get();
+         try {
+            FairyConfig.TAME_CHANCE.set(1.0);
+            player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(FairySpellbook.ARCANE_CANDY.get()));
+            assertTrue(luna.mobInteract(player, InteractionHand.MAIN_HAND).consumesAction());
+            assertTrue(luna.isTame());
+            assertEquals(player.getUUID(), luna.getOwnerUUID());
+            assertEquals(90, luna.getCurtsyTicksLeft());
+            return luna.getUUID();
+         } finally {
+            FairyConfig.TAME_CHANCE.set(chance);
+            player.setItemInHand(InteractionHand.MAIN_HAND, held);
+         }
+      });
+      try {
+         game.ticks(95);
+         game.runOnServer(server -> {
+            var owner = server.getPlayerList().getPlayerByName(bot.name());
+            var other = server.getPlayerList().getPlayerByName(visitor.name());
+            assertNotNull(owner);
+            assertNotNull(other);
+            var luna = assertInstanceOf(cn.blockforge.generated.fairyspellbook.entity.LunaEntity.class, owner.serverLevel().getEntity(id));
+            var held = owner.getMainHandItem();
+            boolean wasCrouching = owner.isShiftKeyDown();
+            boolean visitorCrouching = other.isShiftKeyDown();
+            try {
+               assertFalse(luna.isCurtsying());
+               assertEquals(FairyState.BEHAVIOUR_FOLLOW, luna.getBehaviour());
+               other.setShiftKeyDown(true);
+               luna.mobInteract(other, InteractionHand.MAIN_HAND);
+               assertEquals(FairyState.BEHAVIOUR_FOLLOW, luna.getBehaviour());
+
+               owner.setShiftKeyDown(true);
+               owner.setItemInHand(InteractionHand.MAIN_HAND, ItemStack.EMPTY);
+               for (int expected : new int[]{FairyState.BEHAVIOUR_SIT, FairyState.BEHAVIOUR_WANDER, FairyState.BEHAVIOUR_FOLLOW}) {
+                  assertTrue(luna.mobInteract(owner, InteractionHand.MAIN_HAND).consumesAction());
+                  assertEquals(expected, luna.getBehaviour());
+               }
+               owner.setShiftKeyDown(false);
+               owner.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(FairySpellbook.FAIRY_DISMISS_BOOK.get()));
+               luna.mobInteract(owner, InteractionHand.MAIN_HAND);
+               assertTrue(luna.isTame());
+               assertSame(owner.inventoryMenu, owner.containerMenu);
+            } finally {
+               owner.setShiftKeyDown(wasCrouching);
+               other.setShiftKeyDown(visitorCrouching);
+               owner.setItemInHand(InteractionHand.MAIN_HAND, held);
+            }
+         });
+      } finally {
+         bot.runOnServer(player -> {
+            var luna = player.serverLevel().getEntity(id);
+            if (luna != null) luna.discard();
+         });
+      }
+   }
+
+   @Test
+   void summonedCirnoFrostFieldAndFreezeDamageSpareOwner(@Bot.Name("CirnoOwner") Bot bot) {
+      bot.runOnServer(player -> {
+         var world = player.serverLevel();
+         var cirno = FairySpellbook.SUMMONED_CIRNO.get().create(world);
+         var enemy = EntityType.ZOMBIE.create(world);
+         assertNotNull(cirno);
+         assertNotNull(enemy);
+         cirno.setOwnerUUID(player.getUUID());
+         cirno.setTame(true, false);
+         var field = new FrostField(world);
+         field.setOwner(cirno);
+         try {
+            assertTrue(DamageSources.isFriendlyFireBetween(cirno, player));
+            assertTrue(DamageSources.isFriendlyFireBetween(player, cirno));
+            int before = player.getTicksFrozen();
+            field.applyEffect(player);
+            assertEquals(before, player.getTicksFrozen());
+            field.applyEffect(enemy);
+            assertTrue(enemy.getTicksFrozen() > 0);
+
+            var spell = SpellRegistry.getSpell(ResourceLocation.parse("irons_spellbooks:ray_of_frost"));
+            var source = spell.getDamageSource(field, cirno).setFreezeTicks(50);
+            float health = player.getHealth();
+            assertFalse(DamageSources.applyDamage(player, 5, source));
+            assertEquals(health, player.getHealth());
+            assertEquals(before, player.getTicksFrozen());
+         } finally {
+            field.discard();
+            cirno.discard();
+            enemy.discard();
+         }
+      });
+   }
+
+   @Test
+   void specialFairyTamingUsesTheContractMessage(@Bot.Name("ContractOwner") Bot bot) {
+      bot.clearMessages();
+      bot.runOnServer(player -> {
+         var level = player.serverLevel();
+         var held = player.getMainHandItem();
+         double chance = FairyConfig.TAME_CHANCE.get();
+         try {
+            FairyConfig.TAME_CHANCE.set(1.0);
+            for (var type : List.of(FairySpellbook.LUNA.get(), FairySpellbook.YORU.get())) {
+               var fairy = type.create(level);
+               assertNotNull(fairy);
+               fairy.setPos(player.position());
+               assertTrue(level.addFreshEntity(fairy));
+               try {
+                  player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(FairySpellbook.ARCANE_CANDY.get()));
+                  assertTrue(fairy.mobInteract(player, InteractionHand.MAIN_HAND).consumesAction());
+                  assertEquals(player.getUUID(), fairy.getOwnerUUID());
+               } finally {
+                  fairy.discard();
+               }
+            }
+         } finally {
+            FairyConfig.TAME_CHANCE.set(chance);
+            player.setItemInHand(InteractionHand.MAIN_HAND, held);
+         }
+      });
+      var messages = bot.messages().stream()
+         .filter(message -> message.key().filter("message.fairy_spellbook.special_fairy_contract"::equals).isPresent())
+         .toList();
+      assertEquals(2, messages.size());
+      for (int n = 0; n < messages.size(); n++) {
+         var contents = assertInstanceOf(TranslatableContents.class, messages.get(n).text().getContents());
+         var name = assertInstanceOf(Component.class, contents.getArgs()[0]);
+         assertEquals(n == 0 ? "entity.fairy_spellbook.luna" : "entity.fairy_spellbook.yoru",
+            assertInstanceOf(TranslatableContents.class, name.getContents()).getKey());
+      }
+      assertFalse(bot.messages().stream().anyMatch(message ->
+         message.key().filter("message.fairy_spellbook.tamed"::equals).isPresent()));
+   }
+
+   @Test
+   void yoruRegeneratesAtNightAndPersistsHerRevivalCooldown(Game game, @Plot.Size(24) Plot plot) {
+      game.runOnServer(server -> {
+         var level = server.getLevel(plot.dimension());
+         assertNotNull(level);
+         var yoru = FairySpellbook.YORU.get().create(level);
+         assertNotNull(yoru);
+         yoru.setPos(Vec3.atBottomCenterOf(plot.at(6, 5, 6)));
+         long previousTime = level.getDayTime();
+         try {
+            assertEquals(120.0F, yoru.getHealth());
+            assertEquals(20, yoru.getArmorValue());
+            assertEquals(1.5, yoru.getAttributeValue(AttributeRegistry.BLOOD_SPELL_POWER));
+            assertEquals(1.5, yoru.getAttributeValue(AttributeRegistry.BLOOD_MAGIC_RESIST));
+            assertEquals(0.25, yoru.getSpellCooldownMultiplier());
+            assertFalse(yoru.getFairyState().isAutoAttackEnabled());
+
+            level.setDayTime(12_999);
+            FairyBehaviour.onCastFinished(yoru, yoru.getFairyState(), level.getGameTime(), false);
+            assertEquals(level.getGameTime() + 15, yoru.getFairyState().getNextCastAt());
+            yoru.getFairyState().setNextCastAt(Long.MAX_VALUE);
+            yoru.setHealth(40);
+            yoru.tickCount = 20;
+            yoru.tick();
+            assertEquals(42.0F, yoru.getHealth());
+            double dayPower = yoru.getAttributeValue(AttributeRegistry.SPELL_POWER);
+
+            for (int time : new int[]{13_000, 23_000}) {
+               level.setDayTime(time);
+               FairyBehaviour.onCastFinished(yoru, yoru.getFairyState(), level.getGameTime(), false);
+               assertEquals(level.getGameTime() + 5, yoru.getFairyState().getNextCastAt());
+               yoru.getFairyState().setNextCastAt(Long.MAX_VALUE);
+               yoru.setHealth(40);
+               yoru.tickCount = 20;
+               yoru.tick();
+               assertEquals(50.0F, yoru.getHealth());
+               assertEquals(dayPower * 2, yoru.getAttributeValue(AttributeRegistry.SPELL_POWER), 0.001);
+            }
+
+            level.setDayTime(23_001);
+            assertEquals(15, yoru.getSpellCastIntervalTicks());
+            yoru.tickCount = 20;
+            yoru.tick();
+            assertEquals(52.0F, yoru.getHealth());
+            assertEquals(dayPower, yoru.getAttributeValue(AttributeRegistry.SPELL_POWER), 0.001);
+
+            var holyVictim = FairySpellbook.YORU.get().create(level);
+            var caster = EntityType.IRON_GOLEM.create(level);
+            assertNotNull(holyVictim);
+            assertNotNull(caster);
+            try {
+               holyVictim.setPos(yoru.position());
+               var holy = SpellRegistry.DIVINE_SMITE_SPELL.get().getDamageSource(caster);
+               assertTrue(DamageSources.applyDamage(holyVictim, 1000, holy));
+               assertTrue(holyVictim.isDeadOrDying());
+               var holySave = new CompoundTag();
+               holyVictim.saveWithoutId(holySave);
+               assertEquals(0, holySave.getLong("YoruReviveReadyAt"));
+               assertFalse(holySave.contains("YoruRevivalOutlineEnd"));
+            } finally {
+               holyVictim.discard();
+               caster.discard();
+            }
+
+            var damage = level.damageSources().genericKill();
+            assertTrue(yoru.hurt(damage, 1000));
+            assertTrue(yoru.isAlive());
+            assertEquals(120.0F, yoru.getHealth());
+            var saved = new CompoundTag();
+            yoru.saveWithoutId(saved);
+            assertEquals(level.getGameTime() + 12_000, saved.getLong("YoruReviveReadyAt"));
+            assertEquals(level.getGameTime() + 200, saved.getLong("YoruRevivalOutlineEnd"));
+            assertEquals(0xFF0000, yoru.getTeamColor());
+            var restored = FairySpellbook.YORU.get().create(level);
+            assertNotNull(restored);
+            try {
+               restored.load(saved);
+               assertEquals(0xFF0000, restored.getTeamColor());
+               restored.invulnerableTime = 0;
+               restored.hurt(damage, 1000);
+               assertTrue(restored.isDeadOrDying());
+            } finally {
+               restored.discard();
+            }
+
+            saved.putLong("YoruReviveReadyAt", level.getGameTime());
+            yoru.load(saved);
+            yoru.invulnerableTime = 0;
+            assertTrue(yoru.hurt(damage, 1000));
+            assertTrue(yoru.isAlive());
+            assertEquals(120.0F, yoru.getHealth());
+         } finally {
+            level.setDayTime(previousTime);
+            yoru.discard();
+         }
+      });
+   }
+
+   @Test
+   void yoruUsesFixedSpellsAndBloodStepTriggersAcupuncture(Game game, @Plot.Size(32) Plot plot) {
+      game.runOnServer(server -> {
+         var level = server.getLevel(plot.dimension());
+         assertNotNull(level);
+         var yoru = FairySpellbook.YORU.get().create(level);
+         var target = EntityType.IRON_GOLEM.create(level);
+         assertNotNull(yoru);
+         assertNotNull(target);
+         yoru.setPos(Vec3.atBottomCenterOf(plot.at(12, 5, 12)));
+         target.setPos(Vec3.atBottomCenterOf(plot.at(16, 5, 12)));
+         assertTrue(level.addFreshEntity(yoru));
+         assertTrue(level.addFreshEntity(target));
+         var area = yoru.getBoundingBox().inflate(24);
+         try {
+            var state = yoru.getFairyState();
+            assertEquals(16, state.getSpellSlotCount());
+            assertEquals(14, state.getCombatSlotCount());
+            String[] ids = {
+               "irons_spellbooks:blood_step", "irons_spellbooks:blood_slash", "irons_spellbooks:acupuncture",
+               "irons_spellbooks:blood_needles", "apprenticecodex:bloody_arrow", "elder_tales:penetrating_blood",
+               "irons_spellbooks:fire_arrow",
+               "discerning_the_eldritch:libras_judgement", "discerning_the_eldritch:soul_set_ablaze",
+               "apprenticecodex:higanbana", "discerning_the_eldritch:vein_ripper",
+               "irons_spellbooks:heat_surge", "irons_spellbooks:abyssal_shroud",
+               "irons_spellbooks:heartstop", "irons_spellbooks:heal", "irons_spellbooks:blessing_of_life"
+            };
+            for (int slot = 0; slot < ids.length; slot++) {
+               var registered = SpellRegistry.getSpell(ResourceLocation.parse(ids[slot]));
+               var data = FairySpellCaster.readScroll(state.getSpell(slot));
+               if (registered == null || registered == SpellRegistry.none()) {
+                  assertNull(data, ids[slot]);
+               } else {
+                  assertNotNull(data, ids[slot]);
+                  assertEquals(ids[slot], data.getSpell().getSpellId());
+                  assertEquals(registered.getMaxLevel(), data.getLevel());
+               }
+            }
+            assertEquals(FairyState.MODE_RANGED, state.getSlotMode(7));
+            assertEquals(FairyState.MODE_MELEE, state.getSlotMode(11));
+            assertEquals(FairyState.MODE_SELF_BUFF, state.getSlotMode(12));
+            var rangedPool = List.of(FairyConfig.FEAST_POOL_RANGED.getDefault().split(","));
+            assertTrue(rangedPool.contains("discerning_the_eldritch:zealous_harbinger"));
+            assertFalse(rangedPool.contains("discerning_the_eldritch:zealous_executioner"));
+            assertEquals(FairyState.MODE_SELF_HEAL, state.getSlotMode(14));
+            assertEquals(FairyState.MODE_HEAL, state.getSlotMode(15));
+            assertTrue(yoru.skipsSpellChant(true, FairyState.MODE_MELEE));
+            assertTrue(yoru.skipsSpellChant(false, FairyState.MODE_HEAL));
+            assertTrue(yoru.skipsSpellChant(false, FairyState.MODE_SELF_HEAL));
+            assertArrayEquals(new int[]{2, 3, 5}, yoru.getCustomMultiCastConfig(ids[1], 1));
+            assertArrayEquals(new int[]{2, 3, 5}, yoru.getCustomMultiCastConfig(ids[3], 1));
+            assertArrayEquals(new int[]{1, 2, 5}, yoru.getCustomMultiCastConfig(ids[0], 1));
+
+            var bloodStep = FairySpellCaster.readScroll(state.getSpell(0));
+            var outcome = FairySpellCaster.cast(yoru, state, 0, bloodStep, target, false);
+            assertTrue(outcome == FairySpellCaster.CastOutcome.COMPLETED || outcome == FairySpellCaster.CastOutcome.MULTI_STARTED);
+            var needles = level.getEntitiesOfClass(BloodNeedle.class, area, needle -> needle.getOwner() == yoru);
+            assertFalse(needles.isEmpty(), "Blood Step should produce Acupuncture's needles");
+            if (state.isMultiCasting()) {
+               var session = state.getMultiCast();
+               assertEquals(1, session.getRemainingSegments());
+               assertEquals(level.getGameTime() + 5, session.getNextSegmentAt());
+               session.setNextSegmentAt(level.getGameTime());
+               FairySpellCaster.tickMultiCast(yoru, state, level);
+               assertFalse(state.isMultiCasting());
+               assertTrue(level.getEntitiesOfClass(BloodNeedle.class, area, needle -> needle.getOwner() == yoru).size() > needles.size());
+            }
+         } finally {
+            level.getEntitiesOfClass(BloodNeedle.class, area, needle -> needle.getOwner() == yoru).forEach(needle -> needle.discard());
+            target.discard();
+            yoru.discard();
+         }
+      });
+   }
+
+   @Test
+   void yoruDrainsHealthOnlyFromBloodSpellDamage(Game game, @Plot.Size(16) Plot plot) {
+      game.runOnServer(server -> {
+         var level = server.getLevel(plot.dimension());
+         assertNotNull(level);
+         var yoru = FairySpellbook.YORU.get().create(level);
+         var target = EntityType.IRON_GOLEM.create(level);
+         assertNotNull(yoru);
+         assertNotNull(target);
+         yoru.setPos(Vec3.atBottomCenterOf(plot.at(6, 5, 6)));
+         target.setPos(Vec3.atBottomCenterOf(plot.at(8, 5, 6)));
+         assertTrue(level.addFreshEntity(yoru));
+         assertTrue(level.addFreshEntity(target));
+         try {
+            yoru.setHealth(30);
+            float health = target.getHealth();
+            var needles = SpellRegistry.BLOOD_NEEDLES_SPELL.get().getDamageSource(yoru);
+            assertTrue(target.hurt(needles, 12));
+            assertEquals(30 + (health - target.getHealth()) * (0.25F + needles.getLifestealPercent()), yoru.getHealth(), 0.001F);
+
+            yoru.setHealth(30);
+            target.invulnerableTime = 0;
+            health = target.getHealth();
+            var slash = SpellRegistry.BLOOD_SLASH_SPELL.get().getDamageSource(yoru);
+            assertTrue(target.hurt(slash, 12));
+            assertEquals(30 + (health - target.getHealth()) * (0.25F + slash.getLifestealPercent()), yoru.getHealth(), 0.001F);
+            float healed = yoru.getHealth();
+            target.invulnerableTime = 0;
+            assertTrue(target.hurt(SpellRegistry.FIRE_ARROW_SPELL.get().getDamageSource(yoru), 8));
+            assertEquals(healed, yoru.getHealth());
+         } finally {
+            target.discard();
+            yoru.discard();
+         }
+      });
+   }
+
+   @Test
+   void fairyBlessingNotifiesRecipient(@Bot.Name("BlessingRecipient") Bot bot) {
+      bot.clearMessages();
+      bot.runOnServer(player -> {
+         var level = player.serverLevel();
+         var fairy = FairySpellbook.TAMABLE_FAIRY.get().create(level);
+         assertNotNull(fairy);
+         fairy.setPos(player.position());
+         fairy.setOwnerUUID(player.getUUID());
+         fairy.setTame(true, false);
+         var magic = new MagicData(true);
+         magic.setAdditionalCastData(new TargetEntityCastData(player));
+         try {
+            FairySpellbook.FAIRY_BLESSING_SPELL.get().onCast(level, 1, fairy, CastSource.MOB, magic);
+            assertTrue(player.hasEffect(FairySpellbook.FAIRY_BLESSING_EFFECT));
+         } finally {
+            player.removeEffect(FairySpellbook.FAIRY_BLESSING_EFFECT);
+            fairy.discard();
+         }
+      });
+      assertTrue(bot.messages().stream().anyMatch(message ->
+         message.key().filter("ui.irons_spellbooks.spell_target_success_self"::equals).isPresent()));
+   }
+
+   @Test
+   void frogIceDoesNotPassAttacksThrough(Game game, @Plot.Size(16) Plot plot) {
+      game.runOnServer(server -> {
+         var level = server.getLevel(plot.dimension());
+         assertNotNull(level);
+         var frog = EntityType.FROG.create(level);
+         var attacker = EntityType.ZOMBIE.create(level);
+         assertNotNull(frog);
+         assertNotNull(attacker);
+         frog.setPos(Vec3.atBottomCenterOf(plot.at(6, 4, 6)));
+         assertTrue(level.addFreshEntity(frog));
+         try {
+            assertTrue(FairyIceTomb.freeze(level, frog, false));
+            var tomb = assertInstanceOf(IceTombEntity.class, frog.getVehicle());
+            assertFalse(tomb.hurt(level.damageSources().mobAttack(attacker), 5));
+            assertEquals(frog.getMaxHealth(), frog.getHealth());
+            assertSame(tomb, frog.getVehicle());
+            tomb.discard();
+         } finally {
+            frog.discard();
+         }
+      });
+   }
+
+   @Test
+   void automaticAttackSkipsWildFairies(Game game, @Plot.Size(32) Plot plot) {
+      game.runOnServer(server -> {
+         var level = server.getLevel(plot.dimension());
+         assertNotNull(level);
+         var fairy = FairySpellbook.TAMABLE_FAIRY.get().create(level);
+         var wildType = BuiltInRegistries.ENTITY_TYPE.get(ResourceLocation.parse("touhou_little_maid:fairy"));
+         var wild = assertInstanceOf(EntityFairy.class, wildType.create(level));
+         var zombie = EntityType.ZOMBIE.create(level);
+         assertNotNull(fairy);
+         assertNotNull(zombie);
+         assertTrue(FairyConfig.isAutoAttackBlacklisted(wildType));
+         fairy.setPos(Vec3.atBottomCenterOf(plot.at(12, 5, 12)));
+         wild.setPos(Vec3.atBottomCenterOf(plot.at(13, 5, 12)));
+         zombie.setPos(Vec3.atBottomCenterOf(plot.at(16, 5, 12)));
+         assertTrue(level.addFreshEntity(fairy));
+         assertTrue(level.addFreshEntity(wild));
+         assertTrue(level.addFreshEntity(zombie));
+         try {
+            fairy.tickCount = Math.floorMod(-fairy.getId(), 10);
+            fairy.getFairyState().setAutoAttackEnabled(true);
+            FairyBehaviour.tick(fairy, level);
+            assertSame(zombie, fairy.getTarget());
+
+            fairy.clearTarget();
+            zombie.discard();
+            FairyBehaviour.tick(fairy, level);
+            assertNull(fairy.getTarget());
+         } finally {
+            fairy.discard();
+            wild.discard();
+            zombie.discard();
+         }
+      });
+   }
+
+   @Test
+   void firstTameAndRetamePlayCurtsyAndPauseFairy(Game game, @Plot.Size(24) Plot plot, @Bot.Name("CurtsyOwner") Bot bot) {
+      bot.moveTo(plot.dimension(), plot.at(10, 4, 10));
+      Vec3 origin = Vec3.atBottomCenterOf(plot.at(10, 4, 7));
+      UUID fairyId = bot.onServer(player -> {
+         var level = player.serverLevel();
+         var wildType = BuiltInRegistries.ENTITY_TYPE.get(ResourceLocation.parse("touhou_little_maid:fairy"));
+         var wild = assertInstanceOf(EntityFairy.class, wildType.create(level));
+         wild.setPos(origin);
+         var fairy = TamableFairyEntity.convertFromWild(wild, player, level);
+         assertNotNull(fairy);
+         assertEquals(90, fairy.getCurtsyTicksLeft());
+         assertFalse(fairy.isEffectiveAi());
+         assertEquals(0.0F, fairy.getYRot(), 1.0F);
+         fairy.move(MoverType.SELF, new Vec3(1, 0, 0));
+         assertEquals(origin, fairy.position());
+         fairy.setDeltaMovement(0.3, 0.5, 0.3);
+         return fairy.getUUID();
+      });
+      try {
+         game.ticks(40);
+         bot.runOnServer(player -> {
+            var fairy = assertInstanceOf(TamableFairyEntity.class, player.serverLevel().getEntity(fairyId));
+            assertTrue(fairy.isCurtsying());
+            assertEquals(origin, fairy.position());
+            assertFalse(FairyLivingSongManager.findSingers(player.serverLevel(), player).contains(fairy));
+         });
+         game.ticks(55);
+         bot.runOnServer(player -> {
+            var fairy = assertInstanceOf(TamableFairyEntity.class, player.serverLevel().getEntity(fairyId));
+            assertFalse(fairy.isCurtsying());
+            assertTrue(fairy.isEffectiveAi());
+            fairy.dismissFairy();
+            var held = player.getMainHandItem();
+            double chance = FairyConfig.TAME_CHANCE.get();
+            try {
+               FairyConfig.TAME_CHANCE.set(1.0);
+               player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(FairySpellbook.ARCANE_CANDY.get()));
+               assertTrue(fairy.mobInteract(player, InteractionHand.MAIN_HAND).consumesAction());
+               assertEquals(player.getUUID(), fairy.getOwnerUUID());
+               assertEquals(90, fairy.getCurtsyTicksLeft());
+               assertFalse(fairy.isEffectiveAi());
+            } finally {
+               FairyConfig.TAME_CHANCE.set(chance);
+               player.setItemInHand(InteractionHand.MAIN_HAND, held);
+            }
+         });
+      } finally {
+         game.runOnServer(server -> {
+            var level = server.getLevel(plot.dimension());
+            if (level != null && level.getEntity(fairyId) instanceof TamableFairyEntity fairy) {
+               fairy.discard();
+            }
+         });
+      }
    }
 
    @Test

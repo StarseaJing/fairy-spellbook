@@ -71,6 +71,7 @@ public class CirnoEntity extends TamableFairyEntity {
    private static final int ICICLE_MAX_SHOTS = 6;
    private static final int ICICLE_INTERVAL_TICKS = 5;
    private static final int VOICE_COOLDOWN_TICKS = 80;
+   private static final int SKILL_VOICE_COOLDOWN_TICKS = 160;
    private static final int HURT_VOICE_COOLDOWN_TICKS = 40;
    private static final ResourceKey<DamageType> ICE_MAGIC_DAMAGE = ResourceKey.create(
       Registries.DAMAGE_TYPE, ResourceLocation.fromNamespaceAndPath("irons_spellbooks", "ice_magic")
@@ -141,7 +142,7 @@ public class CirnoEntity extends TamableFairyEntity {
    }
 
    public void playSpellAttackVoice() {
-      this.playVoice(FairySpellbook.CIRNO_ATTACK_VOICE.get());
+      this.playVoice(FairySpellbook.CIRNO_ATTACK_VOICE.get(), SKILL_VOICE_COOLDOWN_TICKS);
    }
 
    public void playKillVoice() {

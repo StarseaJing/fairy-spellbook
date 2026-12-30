@@ -171,7 +171,7 @@ public class FairyBlessingSpell extends AbstractSpell {
          LivingEntity target = targetData.getTarget(serverLevel);
          if (isFriendlyTarget(entity, target)) {
             int amplifier = Math.max(0, Math.min(MAX_LEVEL - 1, spellLevel - 1));
-            target.addEffect(
+            boolean applied = target.addEffect(
                new MobEffectInstance(
                   FairySpellbook.FAIRY_BLESSING_EFFECT,
                   FairyBlessingEffect.DURATION_TICKS,
@@ -204,6 +204,12 @@ public class FairyBlessingSpell extends AbstractSpell {
                1.0F,
                1.1F + target.getRandom().nextFloat() * 0.2F
             );
+            if (applied && target instanceof Player recipient && target != entity) {
+               recipient.displayClientMessage(
+                  Component.translatable("ui.irons_spellbooks.spell_target_success_self", this.getDisplayName(recipient))
+                     .withStyle(ChatFormatting.GREEN), true
+               );
+            }
             if (entity instanceof Player player && target != entity) {
                player.displayClientMessage(
                   Component.translatable("message.fairy_spellbook.blessed", target.getDisplayName()).withStyle(ChatFormatting.GREEN), true

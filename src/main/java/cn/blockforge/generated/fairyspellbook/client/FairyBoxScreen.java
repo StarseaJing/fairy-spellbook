@@ -10,6 +10,7 @@ import java.util.ArrayList;
 import java.util.List;
 import javax.annotation.Nullable;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.inventory.InventoryScreen;
@@ -63,7 +64,6 @@ public class FairyBoxScreen extends Screen {
    private static final int SLOT_SIZE = 16;
    private static final int TEXT_DARK = 0xFF35220F;
    private static final int TEXT_TITLE = 0xFFFBF1D8;
-   private static final int TEXT_CUSTOM_NAME = 0xFF2E5E1E;
    private static final int TITLE_MASK_TOP = 2;
    private static final int TITLE_MASK_HEIGHT = 16;
    private static final int TITLE_MASK_MIN_WIDTH = 84;
@@ -171,14 +171,8 @@ public class FairyBoxScreen extends Screen {
 
       var registries = this.minecraft.level.registryAccess();
       String name = FairyBoxData.name(entry, registries);
-      graphics.drawString(
-         this.font,
-         this.font.plainSubstrByWidth(name, NAME_WIDTH),
-         rowX + NAME_X,
-         rowY + NAME_Y,
-         FairyBoxData.hasCustomName(entry) ? TEXT_CUSTOM_NAME : TEXT_DARK,
-         false
-      );
+      drawFairyName(graphics, this.font, this.font.plainSubstrByWidth(name, NAME_WIDTH),
+         rowX + NAME_X, rowY + NAME_Y, FairyBoxData.hasCustomName(entry), TEXT_DARK);
       float current = FairyBoxData.currentHealth(entry, gameTime);
       float max = FairyBoxData.maxHealth(entry);
       if (max <= 0.0F) {
@@ -266,6 +260,10 @@ public class FairyBoxScreen extends Screen {
 
    private boolean isOverHealth(double mouseX, double mouseY, int barX, int barY) {
       return mouseX >= barX && mouseX < barX + STAT_BAR_WIDTH + 14 && mouseY >= barY && mouseY < barY + STAT_BAR_HEIGHT;
+   }
+
+   static void drawFairyName(GuiGraphics graphics, Font font, String name, int x, int y, boolean customName, int defaultColor) {
+      graphics.drawString(font, name, x, y, customName ? 0xFF000000 : defaultColor, false);
    }
 
    private void drawRowBackground(GuiGraphics graphics, int rowX, int rowY) {

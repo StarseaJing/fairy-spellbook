@@ -6,6 +6,8 @@
   "mixins": [
     "FairyPreCastTargetMixin",
     "FairyIceTombMixin",
+    "FairyIceTombDamageMixin",
+    "SummonedCirnoFriendlyFireMixin",
     "LivingSongSelectionMixin"
   ],
   "client": [

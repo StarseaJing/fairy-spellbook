@@ -75,6 +75,7 @@ public final class FairyLivingSongManager {
          candidate -> candidate.isAlive()
             && candidate.isTame()
             && candidate.canJoinLivingSong()
+            && !candidate.isCurtsying()
             && caster.getUUID().equals(candidate.getOwnerUUID())
             && candidate.distanceToSqr(caster) <= (double)(CAST_RADIUS * CAST_RADIUS)
       )) {

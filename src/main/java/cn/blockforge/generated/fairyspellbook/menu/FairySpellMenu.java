@@ -412,7 +412,7 @@ public class FairySpellMenu extends AbstractContainerMenu {
          this.fairy.setCustomNameVisible(false);
       } else {
          this.fairy.setCustomName(Component.literal(trimmed));
-         this.fairy.setCustomNameVisible(true);
+         this.fairy.setCustomNameVisible(false);
       }
 
       this.fairyName = trimmed;

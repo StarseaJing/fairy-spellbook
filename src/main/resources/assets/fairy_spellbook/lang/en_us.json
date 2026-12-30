@@ -1,10 +1,13 @@
 {
   "itemGroup.fairy_spellbook": "Fairy Spellbook",
   "entity.fairy_spellbook.tamable_fairy": "Maid Fairy",
+  "entity.fairy_spellbook.yoru": "Yoru",
+  "entity.fairy_spellbook.luna": "Luna",
   "entity.fairy_spellbook.summoned_fairy": "Maid Fairy",
   "entity.fairy_spellbook.summoned_cirno": "Cirno",
   "container.fairy_spellbook.fairy_spell": "Fairy",
   "message.fairy_spellbook.tamed": "The fairy accepts you as its master!",
+  "message.fairy_spellbook.special_fairy_contract": "You formed a contract with %s.",
   "message.fairy_spellbook.not_owner": "This fairy already belongs to someone else",
   "message.fairy_spellbook.healed": "The fairy recovers %s health",
   "message.fairy_spellbook.sitting": "Idle",

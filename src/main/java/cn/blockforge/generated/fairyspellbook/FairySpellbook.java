@@ -6,6 +6,8 @@ import cn.blockforge.generated.fairyspellbook.effect.FairyBlessingEffect;
 import cn.blockforge.generated.fairyspellbook.effect.FairyLifeLinkEffect;
 import cn.blockforge.generated.fairyspellbook.effect.FrostVulnerabilityEffect;
 import cn.blockforge.generated.fairyspellbook.entity.CirnoEntity;
+import cn.blockforge.generated.fairyspellbook.entity.LunaEntity;
+import cn.blockforge.generated.fairyspellbook.entity.YoruEntity;
 import cn.blockforge.generated.fairyspellbook.entity.SummonedCirnoEntity;
 import cn.blockforge.generated.fairyspellbook.entity.SummonedFairyEntity;
 import cn.blockforge.generated.fairyspellbook.entity.TamableFairyEntity;
@@ -70,6 +72,12 @@ public final class FairySpellbook {
    );
    public static final RegistryObject<EntityType<CirnoEntity>> CIRNO = ENTITIES.register(
       "cirno", () -> Builder.of(CirnoEntity::new, MobCategory.MONSTER).sized(0.6F, 1.5F).clientTrackingRange(10).build("cirno")
+   );
+   public static final RegistryObject<EntityType<LunaEntity>> LUNA = ENTITIES.register(
+      "luna", () -> Builder.of(LunaEntity::new, MobCategory.CREATURE).sized(0.6F, 1.5F).clientTrackingRange(10).build("fairy_spellbook:luna")
+   );
+   public static final RegistryObject<EntityType<YoruEntity>> YORU = ENTITIES.register(
+      "yoru", () -> Builder.of(YoruEntity::new, MobCategory.CREATURE).sized(0.6F, 1.5F).clientTrackingRange(10).build("fairy_spellbook:yoru")
    );
    public static final RegistryObject<EntityType<SummonedFairyEntity>> SUMMONED_FAIRY = ENTITIES.register(
       "summoned_fairy", () -> Builder.of(SummonedFairyEntity::new, MobCategory.CREATURE).sized(0.6F, 1.5F).clientTrackingRange(10).build("summoned_fairy")
@@ -149,6 +157,8 @@ public final class FairySpellbook {
    private void onEntityAttributeCreation(EntityAttributeCreationEvent event) {
       event.put((EntityType)TAMABLE_FAIRY.get(), TamableFairyEntity.createAttributes().build());
       event.put((EntityType)CIRNO.get(), CirnoEntity.createAttributes().build());
+      event.put(LUNA.get(), LunaEntity.createAttributes().build());
+      event.put(YORU.get(), YoruEntity.createAttributes().build());
       event.put(SUMMONED_FAIRY.get(), TamableFairyEntity.createAttributes().build());
       event.put(SUMMONED_CIRNO.get(), CirnoEntity.createAttributes().build());
    }

@@ -11,9 +11,12 @@ import cn.blockforge.generated.fairyspellbook.data.FairyState;
 import cn.blockforge.generated.fairyspellbook.effect.FairyBlessingEffect;
 import cn.blockforge.generated.fairyspellbook.entity.CirnoEntity;
 import cn.blockforge.generated.fairyspellbook.entity.TamableFairyEntity;
+import cn.blockforge.generated.fairyspellbook.entity.YoruEntity;
 import cn.blockforge.generated.fairyspellbook.spell.FairySpellCaster;
 import com.github.tartaricacid.touhoulittlemaid.entity.monster.EntityFairy;
+import io.redspace.ironsspellbooks.api.registry.SchoolRegistry;
 import io.redspace.ironsspellbooks.capabilities.magic.SummonManager;
+import io.redspace.ironsspellbooks.damage.SpellDamageSource;
 import io.redspace.ironsspellbooks.effect.AbyssalShroudEffect;
 import io.redspace.ironsspellbooks.effect.EvasionEffect;
 import io.redspace.ironsspellbooks.registries.MobEffectRegistry;
@@ -49,6 +52,7 @@ import net.minecraftforge.event.entity.EntityJoinLevelEvent;
 import net.minecraftforge.event.entity.ProjectileImpactEvent;
 import net.minecraftforge.event.entity.living.LivingAttackEvent;
 import net.minecraftforge.event.entity.living.LivingChangeTargetEvent;
+import net.minecraftforge.event.entity.living.LivingDamageEvent;
 import net.minecraftforge.event.entity.living.LivingDeathEvent;
 import net.minecraftforge.event.entity.living.LivingFallEvent;
 import net.minecraftforge.event.entity.living.LivingHurtEvent;
@@ -220,6 +224,33 @@ public final class FairyEvents {
             event.setCanceled(true);
          }
       }
+   }
+
+   @SubscribeEvent(priority = EventPriority.LOWEST)
+   public static void onYoruBloodDamage(LivingDamageEvent event) {
+      LivingEntity target = event.getEntity();
+      if (target.level().isClientSide || !(event.getSource() instanceof SpellDamageSource source)) {
+         return;
+      }
+
+      YoruEntity yoru = getYoruBloodCaster(source);
+      if (yoru != null && yoru.isAlive() && !FairyHelper.isAlly(yoru, target)) {
+         float damage = Math.min(event.getAmount(), target.getHealth());
+         if (damage > 0.0F) {
+            yoru.heal(damage * 0.25F);
+         }
+      }
+   }
+
+   private static YoruEntity getYoruBloodCaster(SpellDamageSource source) {
+      if (!SchoolRegistry.BLOOD_RESOURCE.equals(source.spell().getSchoolType().getId())) {
+         return null;
+      }
+      Entity attacker = source.getEntity();
+      if (!(attacker instanceof YoruEntity) && source.getDirectEntity() instanceof Projectile projectile) {
+         attacker = projectile.getOwner();
+      }
+      return attacker instanceof YoruEntity yoru ? yoru : null;
    }
 
    @SubscribeEvent

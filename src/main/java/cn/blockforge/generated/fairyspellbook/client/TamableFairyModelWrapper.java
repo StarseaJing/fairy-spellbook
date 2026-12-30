@@ -45,6 +45,20 @@ public class TamableFairyModelWrapper extends EntityModel<TamableFairyEntity> {
          return;
       }
 
+      if (entityIn.isCurtsying()) {
+         this.resetParts(delegate);
+         BedrockPart blink = delegate.getPart("blink");
+         if (blink != SimpleBedrockModel.EMPTY) {
+            blink.visible = false;
+         }
+         float partialTick = Mth.clamp(ageInTicks - entityIn.tickCount, 0.0F, 1.0F);
+         FairyAnimations.Frame frame = FairyAnimations.curtsyFrame(entityIn.getCurtsyTicksLeft(), partialTick);
+         if (frame != null) {
+            this.applyAnimation(delegate, frame.animation(), frame.seconds());
+         }
+         return;
+      }
+
       // 生灵颂歌期间：所有平时动画（待机、飞行、行走、扇翅、眨眼）一律停掉，
       // 先把所有分组还原成初始姿势，再只播放歌唱动画，避免任何分组被别的动画覆盖或叠加。
       int singing = entityIn.getSingingAnim();

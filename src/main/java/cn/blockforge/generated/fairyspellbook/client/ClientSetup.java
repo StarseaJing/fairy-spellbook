@@ -43,6 +43,8 @@ public final class ClientSetup {
    public static void onRegisterRenderers(RegisterRenderers event) {
       event.registerEntityRenderer((EntityType)FairySpellbook.TAMABLE_FAIRY.get(), TamableFairyRenderer::new);
       event.registerEntityRenderer((EntityType)FairySpellbook.CIRNO.get(), CirnoRenderer::new);
+      event.registerEntityRenderer(FairySpellbook.LUNA.get(), TamableFairyRenderer::new);
+      event.registerEntityRenderer(FairySpellbook.YORU.get(), TamableFairyRenderer::new);
       event.registerEntityRenderer(FairySpellbook.SUMMONED_FAIRY.get(), TamableFairyRenderer::new);
       event.registerEntityRenderer(FairySpellbook.SUMMONED_CIRNO.get(), CirnoRenderer::new);
    }

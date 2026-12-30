@@ -55,7 +55,7 @@ public class ClientFairyBoxPreview implements ClientTooltipComponent {
          }
 
          String name = font.plainSubstrByWidth(row.name(), NAME_WIDTH);
-         graphics.drawString(font, name, x + 4, rowY + 1, row.customName() ? 0xFF2E5E1E : 0xFF35220F, false);
+         FairyBoxScreen.drawFairyName(graphics, font, name, x + 4, rowY + 1, row.customName(), 0xFF35220F);
          float current = FairyBoxData.healedHealth(row.baseHealth(), row.maxHealth(), row.storedAt(), gameTime);
          float ratio = row.maxHealth() <= 0.0F ? 1.0F : Math.max(0.0F, Math.min(1.0F, current / row.maxHealth()));
          int barX = x + 4;

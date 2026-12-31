@@ -97,6 +97,7 @@
   "ui.fairy_spellbook.fairy_blessing.duration": "持续时间：%s 秒",
   "ui.fairy_spellbook.fairy_blessing.deflect": "弹射物偏转：%s%%",
   "message.fairy_spellbook.blessed": "已为 %s 施加妖精的祝福",
+  "message.fairy_spellbook.blessed_by": "%s对你使用了妖精祝福",
   "spell.fairy_spellbook.life_link": "生命联结",
   "spell.fairy_spellbook.life_link.guide": "给周围己方的女仆妖精施加1分钟的“生命联结”：和周围其他拥有这个效果且有同一个主人的伙伴分摊所受到的伤害。",
   "effect.fairy_spellbook.life_link": "生命联结",

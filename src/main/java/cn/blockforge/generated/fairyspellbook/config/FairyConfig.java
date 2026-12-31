@@ -101,7 +101,7 @@ public final class FairyConfig {
       AUTO_ATTACK_RANGE = builder.comment("界面上打开「主动攻击」以后，妖精主动找敌对怪物战斗的搜索范围（格），默认 16.0。")
          .defineInRange("autoAttackRange", 16.0, 4.0, 48.0);
       AUTO_ATTACK_BLACKLIST = builder.comment("主动索敌时忽略的生物类型，填写完整实体 ID，例如 minecraft:zombie。空列表表示不限制。")
-         .defineListAllowEmpty(List.of("autoAttackBlacklist"), () -> List.of("touhou_little_maid:fairy"),
+         .defineListAllowEmpty(List.of("autoAttackBlacklist"), () -> List.of("touhou_little_maid:fairy", "touhou_little_maid_spell:stellar_witch"),
             value -> value instanceof String id && id.contains(":") && ResourceLocation.tryParse(id) != null);
       DEFAULT_WANDER_RADIUS = builder.comment("新驯服的妖精默认的游荡半径（格），默认 10。")
          .defineInRange("defaultWanderRadius", 10, 4, 64);

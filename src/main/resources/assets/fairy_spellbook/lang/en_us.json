@@ -97,6 +97,7 @@
   "ui.fairy_spellbook.fairy_blessing.duration": "Duration: %s s",
   "ui.fairy_spellbook.fairy_blessing.deflect": "Projectile deflect: %s%%",
   "message.fairy_spellbook.blessed": "Granted Fairy's Blessing to %s",
+  "message.fairy_spellbook.blessed_by": "%s cast Fairy Blessing on you",
   "spell.fairy_spellbook.life_link": "Life Link",
   "spell.fairy_spellbook.life_link.guide": "Grants nearby allied maid fairies Life Link for 1 minute: they share the damage they take with other nearby linked fairies of the same master.",
   "effect.fairy_spellbook.life_link": "Life Link",

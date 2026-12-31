@@ -4,6 +4,7 @@ import com.mojang.blaze3d.vertex.ByteBufferBuilder;
 import com.mojang.blaze3d.vertex.PoseStack;
 import io.redspace.ironsspellbooks.entity.mobs.frozen_humanoid.FrozenHumanoid;
 import java.util.List;
+import java.util.HashSet;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Supplier;
@@ -14,6 +15,7 @@ import net.minecraft.client.gui.Gui;
 import net.minecraft.client.model.ArmedModel;
 import net.minecraft.client.renderer.LightTexture;
 import net.minecraft.client.renderer.MultiBufferSource;
+import net.minecraft.client.renderer.RenderType;
 import net.minecraft.client.renderer.entity.LivingEntityRenderer;
 import net.minecraft.commands.arguments.EntityAnchorArgument;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -30,9 +32,59 @@ import net.minecraft.world.item.ItemStack;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.junit.jupiter.api.Assumptions.assumeFalse;
 
 @Scene("fairy_spellbook_client")
 class UniversalClientTest {
+    @Test
+    void legacyFairyChargeModelsFollowTheTimedCast(Game game) {
+        assumeFalse(UniversalPackageTest.usesIron4());
+        var client = Minecraft.getInstance();
+        client.submit(() -> {
+            var type = BuiltInRegistries.ENTITY_TYPE.get(ResourceLocation.fromNamespaceAndPath("fairy_spellbook", "tamable_fairy"));
+            var fairy = assertInstanceOf(LivingEntity.class, type.create(client.level));
+            var renderer = client.getEntityRenderDispatcher().getRenderer(fairy);
+            try (var storage = new ByteBufferBuilder(4096)) {
+                var buffers = MultiBufferSource.immediate(storage);
+                var usedTypes = new HashSet<RenderType>();
+                MultiBufferSource trackedBuffers = renderType -> {
+                    usedTypes.add(renderType);
+                    return buffers.getBuffer(renderType);
+                };
+                var pose = new PoseStack();
+                var showCast = fairy.getClass().getMethod("showCast", String.class, boolean.class, boolean.class);
+                var stop = fairy.getClass().getMethod("stopCastAnimation");
+                renderer.render(fairy, 0, 0, pose, trackedBuffers, LightTexture.FULL_BRIGHT);
+                buffers.endBatch();
+                var idleTypes = new HashSet<>(usedTypes);
+
+                for (String spell : List.of("magic_arrow", "lightning_lance", "fire_arrow", "poison_arrow")) {
+                    usedTypes.clear();
+                    showCast.invoke(fairy, "irons_spellbooks:" + spell, false, true);
+                    renderer.render(fairy, 0, 0, pose, trackedBuffers, LightTexture.FULL_BRIGHT);
+                    buffers.endBatch();
+                    assertTrue(pose.clear(), spell);
+                    assertFalse(idleTypes.containsAll(usedTypes), "Missing charge model for " + spell);
+
+                    usedTypes.clear();
+                    showCast.invoke(fairy, "irons_spellbooks:" + spell, true, false);
+                    renderer.render(fairy, 0, 0, pose, trackedBuffers, LightTexture.FULL_BRIGHT);
+                    buffers.endBatch();
+                    assertEquals(idleTypes, usedTypes, "Charge model remained after release for " + spell);
+
+                    showCast.invoke(fairy, "irons_spellbooks:" + spell, false, true);
+                    stop.invoke(fairy);
+                    usedTypes.clear();
+                    renderer.render(fairy, 0, 0, pose, trackedBuffers, LightTexture.FULL_BRIGHT);
+                    buffers.endBatch();
+                    assertEquals(idleTypes, usedTypes, "Charge model remained after interruption for " + spell);
+                }
+            } catch (ReflectiveOperationException error) {
+                throw new AssertionError(error);
+            }
+        }).join();
+    }
+
     @Test
     void fairyBlessingNamesTheCasterInThePlayersActionBar(Game game) throws ReflectiveOperationException {
         var overlayField = Gui.class.getDeclaredField("overlayMessageString");

@@ -9,6 +9,8 @@
 
 复建 1.0.3 正式版时，旧版适配使用 [9e7f42f](https://github.com/StarseaJing/fairy-spellbook/commit/9e7f42f621243f5d76e3e6207035695b315ce95a)，4.x 使用 `v1.0.3-neoforge-1.21.1` 标签。
 
+复建 1.0.3 手部蓄力补充版时，旧版适配使用 [2b09b40](https://github.com/StarseaJing/fairy-spellbook/commit/2b09b40b43a62eb9e1e3b0183c1018c6f836df8a)，4.x 使用包含这条说明的提交。
+
 ```sh
 ./gradlew universalJar -PlegacyModJar="/path/to/iron3/build/libs/fairy_spellbook-1.21.1-neoforge-1.0.3.jar"
 ```

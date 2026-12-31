@@ -39,34 +39,34 @@ public class FairyPreCastTargetMixin {
       Predicate<LivingEntity> filter,
       CallbackInfoReturnable<Boolean> cir
    ) {
-      if (caster instanceof TamableFairyEntity fairy) {
-         if (playerMagicData != null && playerMagicData.getAdditionalCastData() instanceof TargetEntityCastData targetData) {
-            if (caster.level() instanceof ServerLevel serverLevel) {
-               LivingEntity var15 = targetData.getTarget(serverLevel);
-               if (!isValidPresetTarget(fairy, var15, range, filter)) {
-                  return;
-               }
-
-               if (var15 instanceof ServerPlayer targetPlayer) {
-                  Utils.sendTargetedNotification(targetPlayer, caster, spell);
-               }
-
-               cir.setReturnValue(true);
-               return;
-            }
-         }
+      if (!(caster instanceof TamableFairyEntity fairy) || !(level instanceof ServerLevel serverLevel)) {
+         return;
       }
+
+      boolean passive = !fairy.getFairyState().isAutoAttackEnabled();
+      if (playerMagicData == null || !(playerMagicData.getAdditionalCastData() instanceof TargetEntityCastData targetData)) {
+         if (passive) cir.setReturnValue(false);
+         return;
+      }
+      LivingEntity target = targetData.getTarget(serverLevel);
+      // 被动模式只允许原有的友方辅助对象或已接战的敌人，失败时禁止沿视线另选生物。
+      if (passive && !FairyHelper.isAlly(fairy, target) && !fairy.canEngage(target)) {
+         cir.setReturnValue(false);
+         return;
+      }
+      if ((!passive && target == fairy) || !isValidPresetTarget(fairy, target, range, filter)) {
+         if (passive) cir.setReturnValue(false);
+         return;
+      }
+      if (target instanceof ServerPlayer targetPlayer) {
+         Utils.sendTargetedNotification(targetPlayer, caster, spell);
+      }
+      cir.setReturnValue(true);
    }
 
    private static boolean isValidPresetTarget(TamableFairyEntity fairy, LivingEntity target, int range, Predicate<LivingEntity> filter) {
-      if (target != null && target != fairy && FairyHelper.isCombatAlive(target)) {
-         if (target.level() == fairy.level() && EntitySelector.NO_SPECTATORS.test(target)) {
-            return fairy.distanceToSqr(target) > (double)range * (double)range ? false : filter == null || filter.test(target);
-         } else {
-            return false;
-         }
-      } else {
-         return false;
-      }
+      return target != null && FairyHelper.isCombatAlive(target) && target.level() == fairy.level()
+         && EntitySelector.NO_SPECTATORS.test(target) && fairy.distanceToSqr(target) <= (double)range * range
+         && (filter == null || filter.test(target));
    }
 }

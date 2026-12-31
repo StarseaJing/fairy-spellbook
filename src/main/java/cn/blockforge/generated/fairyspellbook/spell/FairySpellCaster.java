@@ -28,7 +28,6 @@ import io.redspace.ironsspellbooks.spells.TargetAreaCastData;
 import io.redspace.ironsspellbooks.spells.ender.StarfallSpell.StarfallCastData;
 import io.redspace.ironsspellbooks.spells.ender.TeleportSpell.TeleportData;
 import java.util.HashSet;
-import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 import javax.annotation.Nullable;
@@ -39,8 +38,6 @@ import net.minecraft.world.entity.ai.attributes.Attribute;
 import net.minecraft.world.entity.ai.attributes.AttributeInstance;
 import net.minecraft.world.entity.ai.attributes.AttributeModifier;
 import net.minecraft.world.entity.ai.attributes.AttributeModifier.Operation;
-import net.minecraft.world.entity.monster.Enemy;
-import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.AABB;
@@ -55,7 +52,6 @@ public final class FairySpellCaster {
    private static final double MULTI_MELEE_CAST_RANGE = 3.5;
    private static final int TARGET_LOST_GRACE_TICKS = 10;
    private static final int SUMMON_RECALL_OUT_OF_COMBAT_TICKS = 200;
-   private static final double TARGET_SEARCH_RANGE = 24.0;
 
    private FairySpellCaster() {
    }
@@ -225,7 +221,7 @@ public final class FairySpellCaster {
    }
 
    private static void castYoruAcupuncture(YoruEntity yoru, ServerLevel level, @Nullable LivingEntity target) {
-      if (!isValidCastTarget(yoru, target) || FairyHelper.isAlly(yoru, target)
+      if (!isOffensiveCastTarget(yoru, target)
          || FairyConfig.isBlacklisted(YoruEntity.ACUPUNCTURE)) {
          return;
       }
@@ -270,21 +266,20 @@ public final class FairySpellCaster {
          return;
       }
       LivingEntity target = resolveTarget(level, session.getTargetUuid());
-      if (session.getTargetUuid() != null && !isValidCastTarget(fairy, target)) {
+      if (session.getTargetUuid() != null && !isValidSessionTarget(fairy, state, session.getSlot(), target)) {
          // 锁定目标的吟唱，以及治疗、增益法术，不能把原有目标数据转给敌人。
          if (spell.getCastType() == CastType.LONG || session.isMelee() || !state.isCombatSlot(session.getSlot())
             || state.getSlotMode(session.getSlot()) == FairyState.MODE_SELF_BUFF) {
             interruptContinuousCast(fairy, state, now);
             return;
          }
-         target = findReplacementTarget(fairy, level);
+         target = findReplacementTarget(fairy);
          if (target == null) {
             if (session.getTargetLostAt() < 0) session.setTargetLostAt(now);
             if (now - session.getTargetLostAt() >= TARGET_LOST_GRACE_TICKS) interruptContinuousCast(fairy, state, now);
             return;
          }
          session.setTargetUuid(target.getUUID());
-         fairy.setTarget(target);
       }
       session.setTargetLostAt(-1L);
       if (target != null) faceTarget(fairy, target);
@@ -315,7 +310,7 @@ public final class FairySpellCaster {
          int mode = state.getSlotMode(slot);
          if (mode == FairyState.MODE_RANGED || mode == FairyState.MODE_MELEE) {
             LivingEntity target = resolveTarget(level, targetId);
-            if (isValidCastTarget(fairy, target) && !FairyHelper.isAlly(fairy, target)) {
+            if (isOffensiveCastTarget(fairy, target)) {
                attacker = cirno;
             }
          }
@@ -349,19 +344,18 @@ public final class FairySpellCaster {
          return;
       }
       LivingEntity target = resolveTarget(level, session.getTargetUuid());
-      if (session.getTargetUuid() != null && !isValidCastTarget(fairy, target)) {
+      if (session.getTargetUuid() != null && !isValidSessionTarget(fairy, state, slot, target)) {
          if (!state.isCombatSlot(slot) || state.getSlotMode(slot) == FairyState.MODE_SELF_BUFF) {
             finishMultiCast(fairy, state, now, true);
             return;
          }
-         target = findReplacementTarget(fairy, level);
+         target = findReplacementTarget(fairy);
          if (target == null) {
             if (session.getTargetLostAt() < 0) session.setTargetLostAt(now);
             if (now - session.getTargetLostAt() >= TARGET_LOST_GRACE_TICKS) finishMultiCast(fairy, state, now, true);
             return;
          }
          session.setTargetUuid(target.getUUID());
-         fairy.setTarget(target);
       }
       session.setTargetLostAt(-1L);
       if (target != null) faceTarget(fairy, target);
@@ -442,62 +436,23 @@ public final class FairySpellCaster {
       }
    }
 
+   /** 行为 tick 已先处理反击历史、主人近期交战和主动开关。连发不能自行扩大索敌范围。 */
    @Nullable
-   private static LivingEntity findReplacementTarget(TamableFairyEntity fairy, ServerLevel level) {
-      UUID ownerId = fairy.getOwnerUUID();
-      if (ownerId != null) {
-         Player owner = level.getPlayerByUUID(ownerId);
-         if (owner != null) {
-            LivingEntity ownerTarget = owner.getLastHurtMob();
-            if (isReplacementCandidate(fairy, ownerTarget)) {
-               return ownerTarget;
-            }
-
-            LivingEntity hurtBy = owner.getLastHurtByMob();
-            if (isReplacementCandidate(fairy, hurtBy)) {
-               return hurtBy;
-            }
-         }
-      }
-
-      if (fairy instanceof YoruEntity) {
-         return null;
-      }
-
-      List<LivingEntity> candidates = level.getEntitiesOfClass(
-         LivingEntity.class,
-         fairy.getBoundingBox().inflate(TARGET_SEARCH_RANGE),
-         entity -> entity instanceof Enemy && entity != fairy && FairyHelper.isCombatAlive(entity)
-            && !FairyHelper.isAlly(fairy, entity) && !FairyConfig.isAutoAttackBlacklisted(entity.getType())
-      );
-      LivingEntity best = null;
-      double bestDistance = Double.MAX_VALUE;
-
-      for (LivingEntity candidate : candidates) {
-         if (isReplacementCandidate(fairy, candidate)) {
-            double distance = fairy.distanceToSqr(candidate);
-            if (distance < bestDistance) {
-               bestDistance = distance;
-               best = candidate;
-            }
-         }
-      }
-
-      return best;
+   private static LivingEntity findReplacementTarget(TamableFairyEntity fairy) {
+      LivingEntity current = fairy.getTarget();
+      return isOffensiveCastTarget(fairy, current) ? current : null;
    }
 
-   private static boolean isReplacementCandidate(TamableFairyEntity fairy, @Nullable LivingEntity candidate) {
-      return candidate != null
-         && candidate != fairy
-         && FairyHelper.isAttackableTarget(candidate)
-         && !FairyHelper.isAlly(fairy, candidate)
-         && !((double)fairy.distanceTo(candidate) > 32.0);
+   private static boolean isValidSessionTarget(TamableFairyEntity fairy, FairyState state, int slot, @Nullable LivingEntity target) {
+      if (state.isCombatSlot(slot) && state.getSlotMode(slot) != FairyState.MODE_SELF_BUFF) {
+         return isOffensiveCastTarget(fairy, target);
+      }
+      return FairyHelper.isCombatAlive(target) && FairyHelper.isAlly(fairy, target)
+         && fairy.distanceToSqr(target) <= FairyBehaviour.COMBAT_RANGE * FairyBehaviour.COMBAT_RANGE;
    }
 
-   private static boolean isValidCastTarget(TamableFairyEntity fairy, @Nullable LivingEntity target) {
-      return target != null && FairyHelper.isCombatAlive(target)
-         && (FairyHelper.isAttackableTarget(target) || FairyHelper.isAlly(fairy, target))
-         && fairy.distanceToSqr(target) <= 32.0 * 32.0;
+   private static boolean isOffensiveCastTarget(TamableFairyEntity fairy, @Nullable LivingEntity target) {
+      return fairy.canEngage(target) && fairy.distanceToSqr(target) <= FairyBehaviour.COMBAT_RANGE * FairyBehaviour.COMBAT_RANGE;
    }
 
    private static Set<UUID> collectNewSummons(TamableFairyEntity fairy, @Nullable Set<UUID> before) {
@@ -620,12 +575,7 @@ public final class FairySpellCaster {
 
    /** 妖精自己是否还在交战：有活着的、非友方的目标。自己的召唤物在 FairyHelper.isAlly 里已经算友方，不会被算进交战。 */
    private static boolean isFighting(TamableFairyEntity fairy) {
-      LivingEntity target = fairy.getTarget();
-      if (target == null || target == fairy || !FairyHelper.isCombatAlive(target)) {
-         return false;
-      }
-
-      return !FairyHelper.isAlly(fairy, target) && !((double)fairy.distanceTo(target) > 48.0);
+      return fairy.canEngage(fairy.getTarget());
    }
 
    public static void recallSummons(TamableFairyEntity fairy, FairyState state, ServerLevel level, long now) {

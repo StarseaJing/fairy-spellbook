@@ -3,7 +3,6 @@ package cn.blockforge.generated.fairyspellbook.ai;
 import cn.blockforge.generated.fairyspellbook.FairySpellbook;
 import cn.blockforge.generated.fairyspellbook.api.FairySuppressionZone;
 import cn.blockforge.generated.fairyspellbook.config.FairyConfig;
-import cn.blockforge.generated.fairyspellbook.data.FairyHelper;
 import cn.blockforge.generated.fairyspellbook.data.FairyState;
 import cn.blockforge.generated.fairyspellbook.entity.CirnoEntity;
 import cn.blockforge.generated.fairyspellbook.entity.TamableFairyEntity;
@@ -15,8 +14,6 @@ import net.minecraft.world.entity.ai.goal.Goal.Flag;
 import net.minecraft.world.phys.AABB;
 
 public class FairyOrbitGoal extends Goal {
-   private static final double ENGAGE_RADIUS = 20.0;
-   private static final double LEASH_RADIUS = 32.0;
    private static final double NATIVE_ATTACK_RANGE = 6.0;
    private static final double BASE_FLIGHT_SPEED = 0.16;
    private static final double DASH_STOP_DISTANCE = 3.0;
@@ -35,21 +32,11 @@ public class FairyOrbitGoal extends Goal {
    }
 
    public boolean canUse() {
-      if (this.fairy.isSinging()) {
-         return false;
-      }
-
-      LivingEntity target = this.resolveTarget();
-      return target != null && (double)this.fairy.distanceTo(target) <= 20.0;
+      return this.resolveTarget() != null;
    }
 
    public boolean canContinueToUse() {
-      if (this.fairy.isSinging()) {
-         return false;
-      }
-
-      LivingEntity target = this.resolveTarget();
-      return target != null && (double)this.fairy.distanceTo(target) <= 32.0;
+      return this.canUse();
    }
 
    public void start() {
@@ -338,15 +325,10 @@ public class FairyOrbitGoal extends Goal {
    }
 
    private LivingEntity resolveTarget() {
-      if (!this.fairy.isFairySitting() && !FairySuppressionZone.suppresses(this.fairy)) {
-         LivingEntity target = this.fairy.getTarget();
-         if (target == null || !FairyHelper.isAttackableTarget(target) || target == this.fairy) {
-            return null;
-         } else {
-            return FairyHelper.isAlly(this.fairy, target) ? null : target;
-         }
-      } else {
+      if (this.fairy.isSinging() || this.fairy.isFairySitting() || FairySuppressionZone.suppresses(this.fairy)) {
          return null;
       }
+      LivingEntity target = this.fairy.getTarget();
+      return this.fairy.canEngage(target) ? target : null;
    }
 }

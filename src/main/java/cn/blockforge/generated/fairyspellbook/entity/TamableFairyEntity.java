@@ -6,6 +6,7 @@ import cn.blockforge.generated.fairyspellbook.ai.FairyOrbitGoal;
 import cn.blockforge.generated.fairyspellbook.ai.FairySingGoal;
 import cn.blockforge.generated.fairyspellbook.ai.FairyWanderGoal;
 import cn.blockforge.generated.fairyspellbook.config.FairyConfig;
+import cn.blockforge.generated.fairyspellbook.data.FairyAggro;
 import cn.blockforge.generated.fairyspellbook.data.FairyAlliance;
 import cn.blockforge.generated.fairyspellbook.data.FairyBoxData;
 import cn.blockforge.generated.fairyspellbook.data.FairyHelper;
@@ -87,10 +88,6 @@ public class TamableFairyEntity extends TamableAnimal implements RangedAttackMob
    /** 被雷电劈中增加最大生命上限的次数：每劈一次 +20，最多累计两次。 */
    private static final String LIGHTNING_STRIKES_TAG = "LightningStrikes";
    private static final String NEXT_LIGHTNING_BONUS_TICK_TAG = "NextLightningBonusTick";
-   /** 仇恨记忆保留多少 tick（200 tick = 10 秒）：敌人隐身/被法术抹掉目标后在这段时间内找回来。 */
-   private static final long AGGRO_MEMORY_TICKS = 200L;
-   /** 目标超过这个距离（格）就算真的跟丢，不再保留仇恨。 */
-   private static final double AGGRO_LEASH_DISTANCE = 48.0;
    private static final int MAX_LIGHTNING_STRIKES = 2;
    private static final double BASE_MAX_HEALTH = 20.0;
    private static final double LIGHTNING_HEALTH_BONUS = 20.0;
@@ -474,7 +471,6 @@ public class TamableFairyEntity extends TamableAnimal implements RangedAttackMob
       }
 
       this.clearTarget();
-      state.clearAggroTarget();
       this.setTame(false);
       this.setOwnerUUID(null);
       // 无主以后改成游荡，活动范围设在她现在的位置；其余设置原样保留
@@ -551,7 +547,6 @@ public class TamableFairyEntity extends TamableAnimal implements RangedAttackMob
          this.setNoGravity(false);
          this.getNavigation().stop();
          this.clearTarget();
-         this.fairyState.clearAggroTarget();
          this.setCombatLocked(false);
          this.setDeltaMovement(0.0, 0.0, 0.0);
       } else {
@@ -646,105 +641,70 @@ public class TamableFairyEntity extends TamableAnimal implements RangedAttackMob
       return true;
    }
 
-   /**
-    * 敌人用霜步留下的冰雕分身、霜冻死亡留下的冰雕只是替身，不是真正要打的敌人。
-    * 拦截这类替身，妖精就不会被它把仇恨顶掉。
-    */
-   private static boolean isDecoyTarget(@Nullable LivingEntity target) {
-      return target instanceof FrozenHumanoid;
+   /** 选敌、追击、恢复记忆均使用同一距离；跟随时也不能把主人甩在战场外。 */
+   private boolean isPossibleCombatTarget(@Nullable LivingEntity target) {
+      if (target == null || target == this || target.level() != this.level() || target instanceof FrozenHumanoid
+         || !FairyHelper.isAttackableTarget(target) || !FairyAggro.inRange(this.distanceToSqr(target))
+         || FairyHelper.isAlly(this, target)) {
+         return false;
+      }
+      LivingEntity owner = this.isTame() && !this.isFairyWandering() ? this.getOwner() : null;
+      return owner == null || FairyAggro.inRange(owner.distanceToSqr(target));
    }
 
-   /**
-    * 防止仇恨被外部原因弄丢：
-    * <ul>
-    *   <li>霜步留下的冰雕替身会嘲讽周围的怪，这里直接无视它；</li>
-    *   <li>隐身术之类的法术会遍历附近的怪物把目标清成 null，这里在旧目标还活着、没跑远、也不是盟友时保留原来的仇恨。</li>
-    * </ul>
-    * 妖精自己主动放下仇恨的地方一律改调 {@link #clearTarget()}。
-    */
+   /** 被动模式只接纳主人近期交战、或真正伤害过自己的目标。 */
+   public boolean canEngage(@Nullable LivingEntity target) {
+      return this.isPossibleCombatTarget(target) && (this.fairyState.isAutoAttackEnabled()
+         || this.fairyState.getAggro().isReactive(target.getUUID(), this.level().getGameTime()));
+   }
+
+   /** 仅由受伤事件和主人近期的攻击记录调用。 */
+   public boolean respondToAttack(LivingEntity target) {
+      if (!this.isPossibleCombatTarget(target)) return false;
+      return this.assignCombatTarget(target, true);
+   }
+
+   private boolean assignCombatTarget(LivingEntity target, boolean reactive) {
+      super.setTarget(target);
+      // Forge 的换目标事件可能被取消，不能把未实际选中的对象记进仇恨。
+      if (super.getTarget() != target) return false;
+      this.fairyState.getAggro().remember(target.getUUID(), this.level().getGameTime(), reactive);
+      return true;
+   }
+
    @Override
    public void setTarget(@Nullable LivingEntity target) {
-      if (target != null && !FairyHelper.isAttackableTarget(target)) {
-         return;
-      }
-
-      if (target != null && target != this && isDecoyTarget(target)) {
-         return;
-      }
-
-      if (target == null) {
-         LivingEntity current = super.getTarget();
-         if (current != null && shouldKeepTargetOnExternalClear(current)) {
-            return;
-         }
-      }
-
-      super.setTarget(target);
-      if (this.fairyState != null) {
-         if (target == null) {
-            this.fairyState.clearAggroTarget();
-         } else {
-            this.rememberAggroTarget(target);
-         }
+      if (target != null) {
+         if (this.canEngage(target)) this.assignCombatTarget(target, false);
+      } else if (!this.canEngage(super.getTarget())) {
+         // 隐身等外部清目标不能抹掉反击前的历史。
+         super.setTarget(null);
       }
    }
 
-   /** 妖精自己主动放下仇恨（坐下、被压制、传送、解雇等）时用这个，不受上面的防丢保护拦截。 */
+   /** 待机、歌唱、压制、解雇、收纳等明确脱战行为才清空所有记忆。 */
    public void clearTarget() {
-      this.fairyState.clearAggroTarget();
+      this.fairyState.getAggro().clear();
       super.setTarget(null);
    }
 
-   private boolean shouldKeepTargetOnExternalClear(LivingEntity current) {
-      return current != this
-         && FairyHelper.isAttackableTarget(current)
-         && !FairyHelper.isAlly(this, current)
-         && (double)this.distanceTo(current) <= AGGRO_LEASH_DISTANCE;
-   }
-
-   /** 把当前目标记进仇恨记忆，并把保留时间刷新到 10 秒后。 */
-   public void rememberAggroTarget(LivingEntity target) {
-      if (this.fairyState == null || this.level() == null || this.level().isClientSide) {
-         return;
-      }
-
-      this.fairyState.rememberAggroTarget(target.getUUID(), this.level().getGameTime() + AGGRO_MEMORY_TICKS);
-   }
-
-   /**
-    * 目标被隐身术之类的法术从外部抹掉（或者因为区块卸载等原因丢了引用）以后，
-    * 从仇恨记忆里按 UUID 把还在打的敌人找回来。
-    */
+   /** 在传送后的实际位置校验目标，当前敌人失效时按最近交战顺序恢复。 */
    @Nullable
-   public LivingEntity restoreAggroTarget() {
-      if (!(this.level() instanceof ServerLevel serverLevel)) {
-         return null;
+   public LivingEntity resolveCombatTarget(ServerLevel level) {
+      FairyAggro aggro = this.fairyState.getAggro();
+      LivingEntity current = this.getTarget();
+      if (current != null) {
+         if (this.canEngage(current)) {
+            aggro.remember(current.getUUID(), level.getGameTime(), false);
+            return current;
+         }
+         if (!current.isRemoved() || current.isDeadOrDying()) aggro.forget(current.getUUID());
+         super.setTarget(null);
       }
 
-      UUID uuid = this.fairyState.getAggroTargetUuid();
-      long until = this.fairyState.getAggroTargetUntil();
-      if (uuid == null || serverLevel.getGameTime() > until) {
-         this.fairyState.clearAggroTarget();
-         return null;
-      }
-
-      Entity entity = serverLevel.getEntity(uuid);
-      if (!(entity instanceof LivingEntity living)) {
-         return null;
-      }
-
-      if (isDecoyTarget(living)
-         || !FairyHelper.isAttackableTarget(living)
-         || living == this
-         || FairyHelper.isAlly(this, living)
-         || (double)this.distanceTo(living) > AGGRO_LEASH_DISTANCE) {
-         this.fairyState.clearAggroTarget();
-         return null;
-      }
-
-      super.setTarget(living);
-      this.rememberAggroTarget(living);
-      return living;
+      Entity previous = aggro.restore(level.getGameTime(), level::getEntity,
+         entity -> entity instanceof LivingEntity living && this.canEngage(living));
+      return previous instanceof LivingEntity living && this.assignCombatTarget(living, false) ? living : null;
    }
 
    public boolean isAlliedTo(Entity other) {

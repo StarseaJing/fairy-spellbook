@@ -414,11 +414,7 @@ public final class FairyBehaviour {
          }
       }
 
-      if (best != null) {
-         fairy.setTarget(best);
-      }
-
-      return fairy.getTarget() == best ? best : null;
+      return best != null && fairy.trySetAutoAttackTarget(best) ? best : null;
    }
 
    private static void tickIdleRest(TamableFairyEntity fairy, ServerLevel level) {

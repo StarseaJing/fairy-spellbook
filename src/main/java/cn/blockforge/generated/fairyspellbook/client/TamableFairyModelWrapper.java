@@ -237,15 +237,19 @@ public class TamableFairyModelWrapper extends EntityModel<TamableFairyEntity> im
 
    @Override
    public void translateToHand(HumanoidArm hand, PoseStack poseStack) {
+      this.applyArmTransform(hand, poseStack);
+   }
+
+   boolean applyArmTransform(HumanoidArm hand, PoseStack poseStack) {
       SimpleBedrockModel<?> delegate = this.resolveDelegate();
       if (delegate == null) {
-         return;
+         return false;
       }
 
       BedrockPart arm = delegate.getPart(hand == HumanoidArm.LEFT ? "left_arm" : "right_arm");
-      if (arm != SimpleBedrockModel.EMPTY) {
-         applyBoneTransform(arm, poseStack);
-      }
+      if (arm == SimpleBedrockModel.EMPTY) return false;
+      applyBoneTransform(arm, poseStack);
+      return true;
    }
 
    private static void applyBoneTransform(BedrockPart part, PoseStack poseStack) {

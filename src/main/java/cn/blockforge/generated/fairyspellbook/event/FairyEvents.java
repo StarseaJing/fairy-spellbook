@@ -381,22 +381,9 @@ public final class FairyEvents {
       // 生命联结：和其他同主人、同样带有生命联结buff的女仆妖精平均分摊这次伤害。
       shareLifeLinkDamage(damage, fairy);
 
-      if (!FairySuppressionZone.suppresses(fairy)) {
-         if (damage.getSource().getEntity() instanceof LivingEntity living
-            && living != fairy
-            && FairyHelper.isCombatAlive(living)
-            && !FairyHelper.isAlly(fairy, living)
-            // 创造模式玩家打她不算结仇，免得妖精追着创造模式玩家不放。
-            && !(living instanceof Player attacker && attacker.isCreative())) {
-            if (fairy.isTame()) {
-               if (!fairy.isFairySitting()) {
-                  fairy.setTarget(living);
-               }
-            } else {
-               // 无主的妖精是中立生物：谁打她，她就还手。
-               fairy.setTarget(living);
-            }
-         }
+      if (!fairy.isSinging() && !fairy.isFairySitting() && !FairySuppressionZone.suppresses(fairy)
+         && damage.getSource().getEntity() instanceof LivingEntity attacker) {
+         fairy.respondToAttack(attacker);
       }
    }
 

@@ -87,6 +87,10 @@ class FairySpellbookRegressionTest {
          target.setPos(Vec3.atBottomCenterOf(plot.at(8, 5, 4)));
          assertTrue(level.addFreshEntity(cirno));
          assertTrue(level.addFreshEntity(target));
+         var replacement = EntityType.IRON_GOLEM.create(level);
+         assertNotNull(replacement);
+         replacement.setPos(Vec3.atBottomCenterOf(plot.at(8, 5, 6)));
+         assertTrue(level.addFreshEntity(replacement));
          try {
             var state = cirno.getFairyState();
             var spell = SpellRegistry.ICICLE_SPELL.get();
@@ -95,9 +99,13 @@ class FairySpellbookRegressionTest {
             ISpellContainer.createScrollContainer(spell, 1, scroll);
             state.setSpell(0, scroll);
             state.setSlotMode(0, FairyState.MODE_RANGED);
+            assertTrue(cirno.respondToAttack(target));
 
             assertEquals(FairySpellCaster.CastOutcome.MULTI_STARTED,
                FairySpellCaster.cast(cirno, state, 0, data, target, false));
+            cirno.setTarget(replacement);
+            assertSame(replacement, cirno.getTarget());
+            assertTrue(target.isAlive());
             int remaining = state.getMultiCast().getRemainingSegments();
             long now = level.getGameTime();
             for (int i = remaining; i > 0; i--) {
@@ -106,10 +114,12 @@ class FairySpellbookRegressionTest {
                assertEquals(i, session.getRemainingSegments());
                session.setNextSegmentAt(now);
                FairySpellCaster.tickMultiCast(cirno, state, level);
+               if (state.isMultiCasting()) assertEquals(replacement.getUUID(), state.getMultiCast().getTargetUuid());
             }
             assertFalse(state.isMultiCasting());
             assertTrue(state.getSpellReadyAt(0) > now);
 
+            cirno.setTarget(target);
             state.setSpellCooldown(0, 0, 0);
             assertEquals(FairySpellCaster.CastOutcome.MULTI_STARTED,
                FairySpellCaster.cast(cirno, state, 0, data, target, false));
@@ -119,6 +129,7 @@ class FairySpellbookRegressionTest {
          } finally {
             cirno.discard();
             target.discard();
+            replacement.discard();
          }
       });
    }
@@ -326,6 +337,7 @@ class FairySpellbookRegressionTest {
                FairySpellCaster.cooldownTicks(luna, data));
             ordinary.discard();
 
+            assertTrue(luna.respondToAttack(target));
             assertEquals(FairySpellCaster.CastOutcome.MULTI_STARTED,
                FairySpellCaster.cast(luna, state, 1, data, target, false));
             var session = state.getMultiCast();
@@ -662,6 +674,7 @@ class FairySpellbookRegressionTest {
             assertArrayEquals(new int[]{2, 3, 5}, yoru.getCustomMultiCastConfig(ids[3], 1));
             assertArrayEquals(new int[]{1, 2, 5}, yoru.getCustomMultiCastConfig(ids[0], 1));
 
+            assertTrue(yoru.respondToAttack(target));
             var bloodStep = FairySpellCaster.readScroll(state.getSpell(0));
             var outcome = FairySpellCaster.cast(yoru, state, 0, bloodStep, target, false);
             assertTrue(outcome == FairySpellCaster.CastOutcome.COMPLETED || outcome == FairySpellCaster.CastOutcome.MULTI_STARTED);

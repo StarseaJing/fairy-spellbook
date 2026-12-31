@@ -1,7 +1,7 @@
 {
   "pack": {
     "pack_format": 34,
-    "supported_formats": [34],
+    "supported_formats": 34,
     "description": "妖精魔法书 · Fairy Spellbook"
   }
 }

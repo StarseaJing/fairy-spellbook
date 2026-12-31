@@ -67,9 +67,7 @@ public class FairyState {
     * 仇恨记忆：上一次真正在打的敌人。敌人用隐身术之类的法术清掉妖精的目标后，
     * 还能凭这份记忆把仇恨找回来继续打。
     */
-   @Nullable
-   private UUID aggroTargetUuid;
-   private long aggroTargetUntil;
+   private final FairyAggro aggro = new FairyAggro();
    private double lastAppliedPowerMultiplier = Double.NaN;
 
    public FairyState() {
@@ -179,6 +177,7 @@ public class FairyState {
 
    public void setAutoAttackEnabled(boolean autoAttack) {
       this.autoAttack = autoAttack;
+      if (!autoAttack) this.aggro.discardAutomatic();
    }
 
    public boolean isBarrageAttackEnabled() {
@@ -327,23 +326,8 @@ public class FairyState {
    }
 
    /** 记住当前在打的敌人，并刷新仇恨记忆的保留时间。 */
-   public void rememberAggroTarget(@Nullable UUID targetUuid, long until) {
-      this.aggroTargetUuid = targetUuid;
-      this.aggroTargetUntil = targetUuid == null ? 0L : until;
-   }
-
-   @Nullable
-   public UUID getAggroTargetUuid() {
-      return this.aggroTargetUuid;
-   }
-
-   public long getAggroTargetUntil() {
-      return this.aggroTargetUntil;
-   }
-
-   public void clearAggroTarget() {
-      this.aggroTargetUuid = null;
-      this.aggroTargetUntil = 0L;
+   public FairyAggro getAggro() {
+      return this.aggro;
    }
 
    public double getLastAppliedPowerMultiplier() {
@@ -405,10 +389,7 @@ public class FairyState {
       }
 
       tag.putLong("LastCombatTick", this.lastCombatTick);
-      if (this.aggroTargetUuid != null) {
-         tag.putString("AggroTarget", this.aggroTargetUuid.toString());
-         tag.putLong("AggroTargetUntil", this.aggroTargetUntil);
-      }
+      this.aggro.save(tag);
 
       return tag;
    }
@@ -495,17 +476,7 @@ public class FairyState {
       }
 
       this.lastCombatTick = tag.contains("LastCombatTick") ? tag.getLong("LastCombatTick") : 0L;
-      this.aggroTargetUuid = null;
-      this.aggroTargetUntil = 0L;
-      if (tag.contains("AggroTarget", 8)) {
-         try {
-            this.aggroTargetUuid = UUID.fromString(tag.getString("AggroTarget"));
-            this.aggroTargetUntil = tag.getLong("AggroTargetUntil");
-         } catch (IllegalArgumentException ignored) {
-            this.aggroTargetUuid = null;
-            this.aggroTargetUntil = 0L;
-         }
-      }
+      this.aggro.load(tag, this.autoAttack);
    }
 
    public static final class ContinuousCastSession {

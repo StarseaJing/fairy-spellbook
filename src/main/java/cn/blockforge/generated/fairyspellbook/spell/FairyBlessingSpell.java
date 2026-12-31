@@ -206,7 +206,7 @@ public class FairyBlessingSpell extends AbstractSpell {
             );
             if (applied && target instanceof Player recipient && target != entity) {
                recipient.displayClientMessage(
-                  Component.translatable("ui.irons_spellbooks.spell_target_success_self", this.getDisplayName(recipient))
+                  Component.translatable("message.fairy_spellbook.blessed_by", entity.getDisplayName())
                      .withStyle(ChatFormatting.GREEN), true
                );
             }

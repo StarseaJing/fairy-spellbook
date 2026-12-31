@@ -8,16 +8,18 @@ import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import java.util.Map;
 import javax.annotation.Nullable;
+import net.minecraft.client.model.ArmedModel;
 import net.minecraft.client.model.EntityModel;
 import net.minecraft.client.renderer.RenderType;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.Mth;
+import net.minecraft.world.entity.HumanoidArm;
 
 /**
  * 驯服女仆妖精的新模型（magical_maid_fairy.json）：
  * 平时播放飞行/行走/扇翅膀的待机动作；唱「生灵颂歌」时停掉所有其他动画，只播放 iss_fairy.animation.json 里的 iss.singing1~4。
  */
-public class TamableFairyModelWrapper extends EntityModel<TamableFairyEntity> {
+public class TamableFairyModelWrapper extends EntityModel<TamableFairyEntity> implements ArmedModel {
    private static final float DEG_TO_RAD = (float)(Math.PI / 180.0);
    private static final float POSITION_SCALE = 1.0F / 16.0F;
    private final ResourceLocation modelLocation;
@@ -231,6 +233,28 @@ public class TamableFairyModelWrapper extends EntityModel<TamableFairyEntity> {
             part.zScale = sample[2];
          }
       }
+   }
+
+   @Override
+   public void translateToHand(HumanoidArm hand, PoseStack poseStack) {
+      SimpleBedrockModel<?> delegate = this.resolveDelegate();
+      if (delegate == null) {
+         return;
+      }
+
+      BedrockPart arm = delegate.getPart(hand == HumanoidArm.LEFT ? "left_arm" : "right_arm");
+      if (arm != SimpleBedrockModel.EMPTY) {
+         applyBoneTransform(arm, poseStack);
+      }
+   }
+
+   private static void applyBoneTransform(BedrockPart part, PoseStack poseStack) {
+      // Bedrock bone coordinates are relative to the parent. Use the animated render transform.
+      BedrockPart parent = part.getParent();
+      if (parent != null) {
+         applyBoneTransform(parent, poseStack);
+      }
+      part.translateAndRotateAndScale(poseStack);
    }
 
    public void renderToBuffer(PoseStack poseStack, VertexConsumer buffer, int packedLight, int packedOverlay, int color) {

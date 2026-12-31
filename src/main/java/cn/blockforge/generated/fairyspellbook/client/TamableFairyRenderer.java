@@ -25,6 +25,7 @@ public class TamableFairyRenderer extends MobRenderer<TamableFairyEntity, Tamabl
    public TamableFairyRenderer(Context context) {
       super(context, new TamableFairyModelWrapper(MODEL_ID), 0.5F);
       this.addLayer(new FairyGlowLayer(this));
+      this.addLayer(new FairyChargeLayer(this));
    }
 
    private static ResourceLocation[] createTextures() {

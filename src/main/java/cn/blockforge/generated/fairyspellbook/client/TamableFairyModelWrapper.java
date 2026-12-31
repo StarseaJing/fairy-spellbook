@@ -12,6 +12,7 @@ import net.minecraft.client.model.EntityModel;
 import net.minecraft.client.renderer.RenderType;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.Mth;
+import net.minecraft.world.entity.HumanoidArm;
 
 /**
  * 驯服女仆妖精的新模型（magical_maid_fairy.json）：
@@ -231,6 +232,24 @@ public class TamableFairyModelWrapper extends EntityModel<TamableFairyEntity> {
             part.zScale = sample[2];
          }
       }
+   }
+
+   boolean applyArmTransform(HumanoidArm hand, PoseStack poseStack) {
+      SimpleBedrockModel<?> delegate = this.resolveDelegate();
+      if (delegate == null) return false;
+
+      BedrockPart arm = delegate.getPart(hand == HumanoidArm.LEFT ? "left_arm" : "right_arm");
+      if (arm == SimpleBedrockModel.EMPTY) return false;
+      applyBoneTransform(arm, poseStack);
+      return true;
+   }
+
+   private static void applyBoneTransform(BedrockPart part, PoseStack poseStack) {
+      BedrockPart parent = part.getParent();
+      if (parent != null) {
+         applyBoneTransform(parent, poseStack);
+      }
+      part.translateAndRotateAndScale(poseStack);
    }
 
    public void renderToBuffer(PoseStack poseStack, VertexConsumer buffer, int packedLight, int packedOverlay, float red, float green, float blue, float alpha) {

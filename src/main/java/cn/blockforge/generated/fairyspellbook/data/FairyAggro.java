@@ -18,6 +18,7 @@ public final class FairyAggro {
    private static final class Threat {
       final UUID id;
       long until;
+      // 反击、协助主人或外部明确指定的目标均可在关闭主动攻击后保留。
       boolean reactive;
 
       Threat(UUID id, long until, boolean reactive) {

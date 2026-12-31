@@ -266,6 +266,7 @@ public final class FairySpellCaster {
          return;
       }
       LivingEntity target = resolveTarget(level, session.getTargetUuid());
+      boolean retargeted = false;
       if (session.getTargetUuid() != null && !isValidSessionTarget(fairy, state, session.getSlot(), target)) {
          // 锁定目标的吟唱，以及治疗、增益法术，不能把原有目标数据转给敌人。
          if (spell.getCastType() == CastType.LONG || session.isMelee() || !state.isCombatSlot(session.getSlot())
@@ -280,11 +281,14 @@ public final class FairySpellCaster {
             return;
          }
          session.setTargetUuid(target.getUUID());
+         retargeted = true;
       }
       session.setTargetLostAt(-1L);
       if (target != null) faceTarget(fairy, target);
       int rank = Math.max(1, data.getLevel());
       try {
+         // 在法术本次 tick 读取目标前同步转火，保留法术自管的附加数据。
+         if (retargeted) setupTargetData(fairy, spell, target, magic);
          magic.handleCastDuration();
          if (magic.isCasting()) spell.onServerCastTick(level, rank, fairy, magic);
          if (state.getContinuousCast() != session) return;
@@ -294,7 +298,7 @@ public final class FairySpellCaster {
          } else if (remaining <= 0) {
             finishContinuousCast(fairy, state, now, false);
          } else if (spell.getCastType() == CastType.CONTINUOUS && (remaining + 1) % CONTINUOUS_CAST_TICK_INTERVAL == 0) {
-            setupTargetData(fairy, spell, target, magic);
+            if (!retargeted) setupTargetData(fairy, spell, target, magic);
             castSpell(fairy, state, session.getSlot(), spell, rank, session.getTargetUuid());
          }
       } catch (Exception error) {
@@ -445,7 +449,8 @@ public final class FairySpellCaster {
 
    private static boolean isValidSessionTarget(TamableFairyEntity fairy, FairyState state, int slot, @Nullable LivingEntity target) {
       if (state.isCombatSlot(slot) && state.getSlotMode(slot) != FairyState.MODE_SELF_BUFF) {
-         return isOffensiveCastTarget(fairy, target);
+         // 仇恨转移时旧目标可能仍活着，攻击法术只能接续当前战斗目标。
+         return target == fairy.getTarget() && isOffensiveCastTarget(fairy, target);
       }
       return FairyHelper.isCombatAlive(target) && FairyHelper.isAlly(fairy, target)
          && fairy.distanceToSqr(target) <= FairyBehaviour.COMBAT_RANGE * FairyBehaviour.COMBAT_RANGE;

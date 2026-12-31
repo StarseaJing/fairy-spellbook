@@ -652,13 +652,19 @@ public class TamableFairyEntity extends TamableAnimal implements RangedAttackMob
       return owner == null || FairyAggro.inRange(owner.distanceToSqr(target));
    }
 
-   /** 被动模式只接纳主人近期交战、或真正伤害过自己的目标。 */
+   /** 检查已有目标能否继续交战。关闭主动攻击后，纯搜索得来的目标不再有效。 */
    public boolean canEngage(@Nullable LivingEntity target) {
       return this.isPossibleCombatTarget(target) && (this.fairyState.isAutoAttackEnabled()
          || this.fairyState.getAggro().isReactive(target.getUUID(), this.level().getGameTime()));
    }
 
-   /** 仅由受伤事件和主人近期的攻击记录调用。 */
+   /** 妖精自行搜索的目标使用独立入口，不能当作外部指定的目标记住。 */
+   public boolean trySetAutoAttackTarget(LivingEntity target) {
+      return this.fairyState.isAutoAttackEnabled() && this.isPossibleCombatTarget(target)
+         && this.assignCombatTarget(target, false);
+   }
+
+   /** 反击、协助主人和外部指定目标都不要求已有仇恨记录。 */
    public boolean respondToAttack(LivingEntity target) {
       if (!this.isPossibleCombatTarget(target)) return false;
       return this.assignCombatTarget(target, true);
@@ -675,9 +681,10 @@ public class TamableFairyEntity extends TamableAnimal implements RangedAttackMob
    @Override
    public void setTarget(@Nullable LivingEntity target) {
       if (target != null) {
-         if (this.canEngage(target)) this.assignCombatTarget(target, false);
+         // 外部指定的目标无需已有交战记录，仍须通过战斗目标检查。
+         this.respondToAttack(target);
       } else if (!this.canEngage(super.getTarget())) {
-         // 隐身等外部清目标不能抹掉反击前的历史。
+         // 外部 setTarget(null) 只允许清除已经失效的目标，保留其余仇恨记忆。
          super.setTarget(null);
       }
    }

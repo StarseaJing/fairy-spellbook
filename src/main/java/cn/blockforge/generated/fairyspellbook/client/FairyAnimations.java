@@ -1,10 +1,12 @@
 package cn.blockforge.generated.fairyspellbook.client;
 
 import cn.blockforge.generated.fairyspellbook.FairySpellbook;
+import cn.blockforge.generated.fairyspellbook.entity.TamableFairyEntity;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import io.redspace.ironsspellbooks.spells.SpellAnimations;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
@@ -30,8 +32,7 @@ public final class FairyAnimations {
    private static final int MODE_LINEAR = 0;
    private static final int MODE_CATMULLROM = 1;
    private static final int MODE_STEP = 2;
-   @Nullable
-   private static Map<String, Anim> animations;
+   private static final Map<ResourceLocation, Map<String, Anim>> ANIMATIONS = new HashMap<>();
 
    private FairyAnimations() {
    }
@@ -43,10 +44,7 @@ public final class FairyAnimations {
          return null;
       }
 
-      Map<String, Anim> loaded = load();
-      if (loaded == null) {
-         return null;
-      }
+      Map<String, Anim> loaded = load(ANIMATION_FILE);
 
       Anim anim = loaded.get("iss:singing" + index);
       if (anim == null) {
@@ -56,82 +54,56 @@ public final class FairyAnimations {
       return anim;
    }
 
-   private static final Map<String, List<Anim>> castClips = new HashMap<>();
-
    public record Frame(Anim animation, float seconds) {}
 
    @Nullable
    public static Frame curtsyFrame(long ticksLeft, float partialTick) {
-      Map<String, Anim> loaded = load();
-      Anim clip = loaded == null ? null : loaded.get("curtsy");
+      Map<String, Anim> loaded = load(ANIMATION_FILE);
+      Anim clip = loaded.get("curtsy");
       if (clip == null) return null;
       float seconds = clip.length - (ticksLeft - partialTick) / 20.0F;
       return new Frame(clip, Math.max(0.0F, seconds));
    }
 
-   /** 按法术声明的生物动作分段查找；不使用玩家动作、近战动作或按法术类型猜测的替代动作。 */
    @Nullable
-   public static Frame castFrame(cn.blockforge.generated.fairyspellbook.entity.TamableFairyEntity fairy, float partialTick) {
+   public static Frame castFrame(TamableFairyEntity fairy, float partialTick) {
       var event = fairy.getCastAnimation();
       if (event.isEmpty() || !fairy.isAlive()) return null;
-      Map<String, Anim> loaded = load();
-      if (loaded == null) return null;
-      String spellId = event.getString("Spell");
-      boolean finish = event.getBoolean("Finish");
-      boolean timed = event.getBoolean("Timed");
-      float seconds = Math.max(0, fairy.level().getGameTime() - event.getLong("Start") + partialTick) / 20.0F;
-      if (event.contains("Clip")) {
-         Anim clip = loaded.get(event.getString("Clip"));
-         return clip != null && seconds < clip.length ? new Frame(clip, seconds) : null;
-      }
-      String key = (finish ? "end/" : "start/") + spellId;
-      List<Anim> clips = castClips.computeIfAbsent(key, ignored -> resolveClips(spellId, finish, loaded));
-      for (Anim clip : clips) {
-         if (seconds < clip.length || (timed && clip.loop)) return new Frame(clip, seconds);
-         seconds -= clip.length;
-      }
-      return null;
-   }
 
-   // Forge 版的 GeckoLib 是铁魔法的运行时依赖。只在首次解析动作时读取 Stage，
-   // 同时支持以公开字段或记录访问器暴露 animationName 的版本。
-   private static List<Anim> resolveClips(String spellId, boolean finish, Map<String, Anim> loaded) {
-      try {
-         var spell = io.redspace.ironsspellbooks.api.registry.SpellRegistry.getSpell(spellId);
-         if (spell == null || spell == io.redspace.ironsspellbooks.api.registry.SpellRegistry.none()) return List.of();
-         var holder = finish ? spell.getCastFinishAnimation() : spell.getCastStartAnimation();
-         if (holder == null || holder.isPass) return List.of();
-         Optional<?> mob = holder.getForMob();
-         if (mob.isEmpty()) return List.of();
-         Object raw = mob.get();
-         Iterable<?> stages = (Iterable<?>)raw.getClass().getMethod("getAnimationStages").invoke(raw);
-         List<Anim> clips = new ArrayList<>();
-         for (Object stage : stages) {
-            String name;
-            try {
-               name = (String)stage.getClass().getField("animationName").get(stage);
-            } catch (NoSuchFieldException missing) {
-               name = (String)stage.getClass().getMethod("animationName").invoke(stage);
-            }
-            Anim anim = loaded.get("iss:" + name);
-            if (anim == null) return List.of();
-            clips.add(anim);
-         }
-         return List.copyOf(clips);
-      } catch (ReflectiveOperationException | RuntimeException | LinkageError error) {
-         FairySpellbook.LOGGER.debug("Cannot resolve fairy casting animation for {}", spellId, error);
-         return List.of();
-      }
+      String clipName = event.getString("Clip");
+      Anim clip = event.contains("File")
+         ? getCastClip(ResourceLocation.tryParse(event.getString("File")), ResourceLocation.tryParse(clipName))
+         : load(ANIMATION_FILE).get(clipName);
+      if (clip == null) return null;
+
+      float seconds = Math.max(0, fairy.level().getGameTime() - event.getLong("Start") + partialTick) / 20.0F;
+      return seconds < clip.length || (event.getBoolean("Timed") && (clip.loop || clip.holdLast))
+         ? new Frame(clip, seconds) : null;
    }
 
    @Nullable
-   private static Map<String, Anim> load() {
-      if (animations != null) return animations;
+   private static Anim getCastClip(@Nullable ResourceLocation file, @Nullable ResourceLocation clip) {
+      if (file == null || clip == null) return null;
+
+      if (SpellAnimations.MOB_ANIMATION_RESOURCE.equals(file)) {
+         Anim fairyClip = load(ANIMATION_FILE).get("iss:" + clip.getPath());
+         if (fairyClip != null && !fairyClip.bones.isEmpty()) return fairyClip;
+      }
+      Map<String, Anim> declared = load(file);
+      Anim named = declared.get(clip.toString());
+      return named != null ? named : declared.get(clip.getPath());
+   }
+
+   private static Map<String, Anim> load(ResourceLocation file) {
+      return ANIMATIONS.computeIfAbsent(file, FairyAnimations::readAnimations);
+   }
+
+   private static Map<String, Anim> readAnimations(ResourceLocation file) {
       Minecraft minecraft = Minecraft.getInstance();
-      if (minecraft == null || minecraft.getResourceManager() == null) return null;
+      if (minecraft == null || minecraft.getResourceManager() == null) return Map.of();
       Map<String, Anim> result = new HashMap<>();
       try {
-         Optional<Resource> resource = minecraft.getResourceManager().getResource(ANIMATION_FILE);
+         Optional<Resource> resource = minecraft.getResourceManager().getResource(file);
          if (resource.isPresent()) {
             try (InputStream stream = resource.get().open()) {
                JsonObject root = JsonParser.parseReader(new InputStreamReader(stream, StandardCharsets.UTF_8)).getAsJsonObject();
@@ -140,7 +112,7 @@ public final class FairyAnimations {
                   for (Map.Entry<String, JsonElement> entry : anims.entrySet()) {
                      if (!entry.getValue().isJsonObject()) continue;
                      try {
-                        result.put(entry.getKey(), parseAnim(entry.getValue().getAsJsonObject()));
+                        result.put(entry.getKey(), parseAnim(entry.getValue().getAsJsonObject(), !ANIMATION_FILE.equals(file)));
                      } catch (RuntimeException invalid) {
                         FairySpellbook.LOGGER.debug("Invalid fairy animation {}", entry.getKey(), invalid);
                      }
@@ -149,17 +121,18 @@ public final class FairyAnimations {
             }
          }
       } catch (Exception exception) {
-         FairySpellbook.LOGGER.debug("Failed to load fairy animations", exception);
+         FairySpellbook.LOGGER.debug("Failed to load fairy animations from {}", file, exception);
       }
-      animations = result;
-      return animations;
+      return result;
    }
 
-   private static Anim parseAnim(JsonObject root) {
+   private static Anim parseAnim(JsonObject root, boolean retargetBones) {
       boolean loop = false;
+      boolean holdLast = false;
       if (root.has("loop") && root.get("loop").isJsonPrimitive()) {
          try {
             loop = root.get("loop").getAsBoolean();
+            holdLast = "hold_on_last_frame".equals(root.get("loop").getAsString());
          } catch (Exception ignored) {
          }
       }
@@ -191,7 +164,15 @@ public final class FairyAnimations {
                continue;
             }
 
-            bones.put(boneEntry.getKey(), new BoneAnim(rotation, position, scale));
+            String boneName = boneEntry.getKey();
+            if (retargetBones) {
+               boneName = switch (boneName) {
+                  case "body" -> "Root";
+                  case "torso" -> "UpBody";
+                  default -> boneName;
+               };
+            }
+            bones.put(boneName, new BoneAnim(rotation, position, scale));
             maxKeyTime = Math.max(maxKeyTime, maxKeyTime(rotation));
             maxKeyTime = Math.max(maxKeyTime, maxKeyTime(position));
             maxKeyTime = Math.max(maxKeyTime, maxKeyTime(scale));
@@ -202,7 +183,7 @@ public final class FairyAnimations {
          length = Math.max(DEFAULT_LENGTH, maxKeyTime);
       }
 
-      return new Anim(Math.max(0.05F, length), loop, bones);
+      return new Anim(Math.max(0.05F, length), loop, holdLast, bones);
    }
 
    private static float maxKeyTime(@Nullable Channel channel) {
@@ -241,6 +222,9 @@ public final class FairyAnimations {
       if (!element.isJsonObject()) {
          return null;
       }
+
+      float[] constant = readVector(element);
+      if (constant != null) return Channel.constant(constant, loop);
 
       List<Key> keys = new ArrayList<>();
       for (Map.Entry<String, JsonElement> entry : element.getAsJsonObject().entrySet()) {
@@ -331,6 +315,10 @@ public final class FairyAnimations {
 
       if (element.isJsonObject()) {
          JsonObject object = element.getAsJsonObject();
+         if (object.has("vector")) {
+            return readVector(object.get("vector"));
+         }
+
          if (object.has("post")) {
             float[] vec = readVector(object.get("post"));
             if (vec != null) {
@@ -349,11 +337,13 @@ public final class FairyAnimations {
    public static final class Anim {
       public final float length;
       public final boolean loop;
+      private final boolean holdLast;
       public final Map<String, BoneAnim> bones;
 
-      private Anim(float length, boolean loop, Map<String, BoneAnim> bones) {
+      private Anim(float length, boolean loop, boolean holdLast, Map<String, BoneAnim> bones) {
          this.length = length;
          this.loop = loop;
+         this.holdLast = holdLast;
          this.bones = bones;
       }
    }

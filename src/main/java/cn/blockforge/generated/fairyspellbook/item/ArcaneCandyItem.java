@@ -1,8 +1,8 @@
 package cn.blockforge.generated.fairyspellbook.item;
 
-import io.redspace.ironsspellbooks.api.magic.MagicData;
+import io.redspace.ironsspellbooks.data.MagicData;
 import io.redspace.ironsspellbooks.network.SyncManaPacket;
-import net.neoforged.neoforge.network.PacketDistributor;
+import io.redspace.ironsspellbooks.data.ManaChangeSource;
 import java.util.List;
 import net.minecraft.ChatFormatting;
 import net.minecraft.network.chat.Component;
@@ -37,9 +37,9 @@ public final class ArcaneCandyItem extends Item {
    public ItemStack finishUsingItem(ItemStack stack, Level level, LivingEntity consumer) {
       ItemStack remaining = super.finishUsingItem(stack, level, consumer);
       if (!level.isClientSide && consumer instanceof ServerPlayer player) {
-         MagicData magic = MagicData.getPlayerMagicData(player);
-         magic.addMana(MANA_RESTORE);
-         PacketDistributor.sendToPlayer(player, new SyncManaPacket(magic));
+         MagicData magic = MagicData.get(player);
+         magic.addMana(MANA_RESTORE, ManaChangeSource.BUFF);
+         SyncManaPacket.syncFor(player);
       }
       return remaining;
    }

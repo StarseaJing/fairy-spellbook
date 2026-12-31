@@ -11,15 +11,27 @@ import cn.blockforge.generated.fairyspellbook.event.FairyBehaviour;
 import cn.blockforge.generated.fairyspellbook.spell.FairyLivingSongManager;
 import cn.blockforge.generated.fairyspellbook.spell.FairySpellCaster;
 import com.github.tartaricacid.touhoulittlemaid.entity.monster.EntityFairy;
-import io.redspace.ironsspellbooks.api.magic.MagicData;
-import io.redspace.ironsspellbooks.api.registry.AttributeRegistry;
-import io.redspace.ironsspellbooks.api.registry.SpellRegistry;
-import io.redspace.ironsspellbooks.api.spells.CastSource;
-import io.redspace.ironsspellbooks.api.spells.ISpellContainer;
-import io.redspace.ironsspellbooks.api.spells.SpellData;
-import io.redspace.ironsspellbooks.capabilities.magic.PlayerRecasts;
-import io.redspace.ironsspellbooks.capabilities.magic.TargetEntityCastData;
+import io.redspace.ironsspellbooks.data.MagicData;
+import io.redspace.ironsspellbooks.registries.AttributeRegistry;
+import io.redspace.ironsspellbooks.registries.ComponentRegistry;
+import io.redspace.ironsspellbooks.registries.SpellRegistry;
+import io.redspace.skillcasting.cast.CastSource;
+import cn.blockforge.generated.fairyspellbook.spell.FairyScrolls;
+import cn.blockforge.generated.fairyspellbook.spell.FairySpellData;
+import io.redspace.ironsspellbooks.spells.SpellCastSources;
+import io.redspace.ironsspellbooks.spells.AbstractSpell;
+import io.redspace.skillcasting.cast.CastContext;
+import io.redspace.skillcasting.cast.EntityCasterRef;
+import io.redspace.skillcasting.cast.SkillcastingData;
+import io.redspace.skillcasting.cast.SkillcastingManager;
+import io.redspace.skillcasting.registry.SkillcastingComponentTypes;
+import io.redspace.skillcasting.relation.Allyship;
+import io.redspace.skillcasting.summon.SummonHelper;
+import io.redspace.skillcasting.summon.SummonManager;
+import net.minecraft.server.level.ServerPlayer;
+import io.redspace.skillcasting.component.TargetedEntitiesData;
 import io.redspace.ironsspellbooks.damage.DamageSources;
+import io.redspace.ironsspellbooks.entity.spells.fireball.SmallMagicFireball;
 import io.redspace.ironsspellbooks.entity.spells.ice_tomb.IceTombEntity;
 import io.redspace.ironsspellbooks.entity.spells.blood_needle.BloodNeedle;
 import io.redspace.ironsspellbooks.entity.spells.snowball.FrostField;
@@ -33,6 +45,7 @@ import net.magicterra.stagewright.test.Scene;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.ListTag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.contents.TranslatableContents;
 import net.minecraft.resources.ResourceLocation;
@@ -53,6 +66,9 @@ import static org.junit.jupiter.api.Assertions.*;
 
 @Scene("fairy_spellbook")
 class FairySpellbookRegressionTest {
+   private static CastContext context(net.minecraft.world.entity.LivingEntity caster, AbstractSpell spell, int rank) {
+      return SkillcastingManager.buildCastContext(new EntityCasterRef(caster), spell.holder(), rank, CastSource.EMPTY);
+   }
    @Test
    void recipesAdvancementsAndStructureLoad(Game game) {
       game.onServer(server -> {
@@ -76,28 +92,35 @@ class FairySpellbookRegressionTest {
    void cirnoFinishesAndInterruptsIcicleMulticastOnDedicatedServer(Game game, @Plot.Size(16) Plot plot) {
       game.runOnServer(server -> {
          assertTrue(server.isDedicatedServer());
-         assertThrows(NoSuchMethodException.class, () -> PlayerRecasts.class.getDeclaredMethod("removeRecast", String.class));
          var level = server.getLevel(plot.dimension());
          assertNotNull(level);
          var cirno = FairySpellbook.CIRNO.get().create(level);
          var target = EntityType.IRON_GOLEM.create(level);
          assertNotNull(cirno);
          assertNotNull(target);
+         var replacement = EntityType.IRON_GOLEM.create(level);
+         assertNotNull(replacement);
          cirno.setPos(Vec3.atBottomCenterOf(plot.at(4, 5, 4)));
          target.setPos(Vec3.atBottomCenterOf(plot.at(8, 5, 4)));
          assertTrue(level.addFreshEntity(cirno));
          assertTrue(level.addFreshEntity(target));
+         replacement.setPos(Vec3.atBottomCenterOf(plot.at(8, 5, 6)));
+         assertTrue(level.addFreshEntity(replacement));
          try {
             var state = cirno.getFairyState();
             var spell = SpellRegistry.ICICLE_SPELL.get();
-            var data = new SpellData(spell, 1);
+            var data = new FairySpellData(spell, 1);
             var scroll = new ItemStack(ItemRegistry.SCROLL.get());
-            ISpellContainer.createScrollContainer(spell, 1, scroll);
+            FairyScrolls.set(spell, 1, scroll);
             state.setSpell(0, scroll);
             state.setSlotMode(0, FairyState.MODE_RANGED);
+            assertTrue(cirno.respondToAttack(target));
 
             assertEquals(FairySpellCaster.CastOutcome.MULTI_STARTED,
                FairySpellCaster.cast(cirno, state, 0, data, target, false));
+            cirno.setTarget(replacement);
+            assertSame(replacement, cirno.getTarget());
+            assertTrue(target.isAlive());
             int remaining = state.getMultiCast().getRemainingSegments();
             long now = level.getGameTime();
             for (int i = remaining; i > 0; i--) {
@@ -106,10 +129,12 @@ class FairySpellbookRegressionTest {
                assertEquals(i, session.getRemainingSegments());
                session.setNextSegmentAt(now);
                FairySpellCaster.tickMultiCast(cirno, state, level);
+               if (state.isMultiCasting()) { assertEquals(replacement.getUUID(), state.getMultiCast().getTargetUuid()); }
             }
             assertFalse(state.isMultiCasting());
             assertTrue(state.getSpellReadyAt(0) > now);
 
+            cirno.setTarget(target);
             state.setSpellCooldown(0, 0, 0);
             assertEquals(FairySpellCaster.CastOutcome.MULTI_STARTED,
                FairySpellCaster.cast(cirno, state, 0, data, target, false));
@@ -119,8 +144,75 @@ class FairySpellbookRegressionTest {
          } finally {
             cirno.discard();
             target.discard();
+            replacement.discard();
          }
       });
+   }
+
+   @Test
+   void blazeStormFollowsMovingAndReplacementTargets(Game game, @Plot.Size(32) Plot plot) {
+      game.runOnServer(server -> {
+         var level = server.getLevel(plot.dimension());
+         assertNotNull(level);
+         var fairy = FairySpellbook.TAMABLE_FAIRY.get().create(level);
+         var target = EntityType.IRON_GOLEM.create(level);
+         var replacement = EntityType.IRON_GOLEM.create(level);
+         assertNotNull(fairy);
+         assertNotNull(target);
+         assertNotNull(replacement);
+         fairy.setPos(Vec3.atBottomCenterOf(plot.at(8, 7, 14)));
+         target.setPos(Vec3.atBottomCenterOf(plot.at(19, 6, 14)));
+         replacement.setPos(Vec3.atBottomCenterOf(plot.at(8, 6, 23)));
+         assertTrue(level.addFreshEntity(fairy));
+         assertTrue(level.addFreshEntity(target));
+         assertTrue(level.addFreshEntity(replacement));
+         var state = fairy.getFairyState();
+
+         try {
+            var spell = SpellRegistry.BLAZE_STORM_SPELL.get();
+            var data = new FairySpellData(spell, 1);
+            var scroll = new ItemStack(ItemRegistry.SCROLL.get());
+            FairyScrolls.set(spell, 1, scroll);
+            state.setSpell(0, scroll);
+            state.setSlotMode(0, FairyState.MODE_RANGED);
+            assertTrue(fairy.respondToAttack(target));
+            assertEquals(FairySpellCaster.CastOutcome.CONTINUOUS_STARTED,
+               FairySpellCaster.cast(fairy, state, 0, data, target, false));
+
+            target.setPos(Vec3.atBottomCenterOf(plot.at(19, 6, 5)));
+            for (int i = 0; i < 21; i++) FairySpellCaster.tickContinuousCast(fairy, state, level);
+            var newest = assertLatestBlazeStormShot(level, fairy, target, -1);
+            assertNotNull(state.getCastContext());
+            var aim = state.getCastContext().direction();
+            var origin = state.getCastContext().position();
+            assertTrue(target.getBoundingBox().clip(origin, origin.add(aim.scale(20))).isPresent());
+
+            assertTrue(fairy.respondToAttack(replacement));
+            target.discard();
+            for (int i = 0; i < spell.continuousInterval(); i++) FairySpellCaster.tickContinuousCast(fairy, state, level);
+            assertEquals(replacement.getUUID(), state.getContinuousCast().getTargetUuid());
+            assertLatestBlazeStormShot(level, fairy, replacement, newest.getId());
+         } finally {
+            FairySpellCaster.interruptContinuousCast(fairy, state, level.getGameTime());
+            for (var fireball : level.getEntitiesOfClass(SmallMagicFireball.class, fairy.getBoundingBox().inflate(3),
+               projectile -> projectile.getOwner() == fairy)) {
+               fireball.discard();
+            }
+            fairy.discard();
+            target.discard();
+            replacement.discard();
+         }
+      });
+   }
+
+   private static SmallMagicFireball assertLatestBlazeStormShot(net.minecraft.server.level.ServerLevel level,
+      TamableFairyEntity fairy, net.minecraft.world.entity.LivingEntity target, int afterId) {
+      var shot = level.getEntitiesOfClass(SmallMagicFireball.class, fairy.getBoundingBox().inflate(3),
+         projectile -> projectile.getOwner() == fairy && projectile.getId() > afterId).stream()
+         .max(java.util.Comparator.comparingInt(SmallMagicFireball::getId)).orElseThrow();
+      var toTarget = target.getBoundingBox().getCenter().subtract(shot.position()).normalize();
+      assertTrue(shot.getDeltaMovement().normalize().dot(toTarget) > 0.98, "Fireball should fly toward the current target");
+      return shot;
    }
 
    @Test
@@ -164,16 +256,15 @@ class FairySpellbookRegressionTest {
       bot.runOnServer(player -> {
          var spell = FairySpellbook.LIVING_SONG_SPELL.get();
          var scroll = new ItemStack(ItemRegistry.SCROLL.get());
-         ISpellContainer.createScrollContainer(spell, 1, scroll);
+         FairyScrolls.set(spell, 1, scroll);
          var held = player.getMainHandItem();
          try {
             player.setItemInHand(InteractionHand.MAIN_HAND, scroll);
-            var result = scroll.use(player.serverLevel(), player, InteractionHand.MAIN_HAND);
-            assertEquals(InteractionResult.FAIL, result.getResult());
-            assertFalse(MagicData.getPlayerMagicData(player).isCasting());
+            scroll.use(player.serverLevel(), player, InteractionHand.MAIN_HAND);
+            assertFalse(SkillcastingData.get(player).isCasting());
             assertSame(scroll, player.getMainHandItem());
             assertEquals(1, scroll.getCount());
-            assertSame(spell, ISpellContainer.get(scroll).getSpellAtIndex(0).getSpell());
+            assertSame(spell, FairyScrolls.read(scroll).getSpell());
          } finally {
             player.setItemInHand(InteractionHand.MAIN_HAND, held);
          }
@@ -183,43 +274,154 @@ class FairySpellbookRegressionTest {
    }
 
    @Test
-   void livingSongStillStartsAndStopsFromSpellbook(@Bot.Name("SongBookCaster") Bot bot) {
-      bot.runOnServer(player -> {
+   void livingSongStillStartsAndStopsFromSpellbook(Game game, @Bot.Name("SongBookCaster") Bot bot) {
+      var spell = FairySpellbook.LIVING_SONG_SPELL.get();
+      prepareSpellbookCaster(game, bot);
+      var singer = bot.onServer(player -> {
          var level = player.serverLevel();
-         var singer = FairySpellbook.TAMABLE_FAIRY.get().create(level);
-         assertNotNull(singer);
-         singer.setPos(player.position());
-         singer.setOwnerUUID(player.getUUID());
-         singer.setTame(true, false);
-         assertTrue(level.addFreshEntity(singer));
-         var spell = FairySpellbook.LIVING_SONG_SPELL.get();
-         var magic = MagicData.getPlayerMagicData(player);
-         var maxMana = player.getAttribute(AttributeRegistry.MAX_MANA);
-         assertNotNull(maxMana);
-         double previousMaxMana = maxMana.getBaseValue();
-         float mana = magic.getMana();
-         try {
-            int cost = spell.getManaCost(1);
-            maxMana.setBaseValue(Math.max(previousMaxMana, cost));
-            magic.setMana(cost);
-            var firstCast = spell.canBeCastedBy(1, CastSource.SPELLBOOK, magic, player);
-            assertTrue(firstCast.isSuccess(), () -> String.valueOf(firstCast.message));
-            assertTrue(spell.checkPreCastConditions(level, 1, player, magic));
-            spell.castSpell(level, 1, player, CastSource.SPELLBOOK, true);
-            assertTrue(FairyLivingSongManager.hasSession(player.getUUID()));
-            assertTrue(magic.getPlayerRecasts().hasRecastForSpell(spell));
+         var fairy = FairySpellbook.TAMABLE_FAIRY.get().create(level);
+         assertNotNull(fairy);
+         fairy.setPos(player.position());
+         fairy.setOwnerUUID(player.getUUID());
+         fairy.setTame(true, false);
+         assertTrue(level.addFreshEntity(fairy));
+         return fairy;
+      });
+      game.afterTest(server -> {
+         var player = server.getPlayerList().getPlayerByName(bot.name());
+         if (player != null) FairyLivingSongManager.stopSong(player);
+         singer.discard();
+      });
+      bot.runOnServer(player -> beginSpellbookCast(player, spell, 1));
+      game.ticks(65);
+      bot.runOnServer(player -> {
+         assertTrue(FairyLivingSongManager.hasSession(player.getUUID()));
+         assertTrue(SkillcastingData.get(player).recasts().hasRecast(spell));
+         beginSpellbookCast(player, spell, 1);
+      });
+      game.ticks(65);
+      bot.runOnServer(player -> {
+         assertFalse(FairyLivingSongManager.hasSession(player.getUUID()));
+         assertFalse(SkillcastingData.get(player).recasts().hasRecast(spell));
+      });
+   }
 
-            assertTrue(spell.canBeCastedBy(1, CastSource.SPELLBOOK, magic, player).isSuccess());
-            spell.castSpell(level, 1, player, CastSource.SPELLBOOK, true);
-            assertFalse(FairyLivingSongManager.hasSession(player.getUUID()));
-            assertFalse(magic.getPlayerRecasts().hasRecastForSpell(spell));
+   @Test
+   void spellbookSummonsAndRecallsCirnoAndFeastFairies(Game game, @Bot.Name("SummonCaster") Bot bot) {
+      prepareSpellbookCaster(game, bot);
+      for (var spell : List.of(FairySpellbook.ICE_FAIRY_SPELL.get(), FairySpellbook.FAIRY_FEAST_SPELL.get())) {
+         boolean iceFairy = spell == FairySpellbook.ICE_FAIRY_SPELL.get();
+         bot.runOnServer(player -> beginSpellbookCast(player, spell, 2));
+         game.ticks(65);
+         bot.runOnServer(player -> {
+            var summons = SummonHelper.getSummons(player.getServer(), new EntityCasterRef(player).id());
+            assertFalse(summons.isEmpty());
+            if (iceFairy) assertEquals(1, summons.size());
+            for (var summon : summons) {
+               var fairy = assertInstanceOf(TamableFairyEntity.class, summon);
+               assertEquals(iceFairy ? 50f : 30f, fairy.getMaxHealth(), 0.001f);
+               assertEquals(player.getUUID(), fairy.getOwnerUUID());
+            }
+            assertTrue(SkillcastingData.get(player).recasts().hasRecast(spell));
+            beginSpellbookCast(player, spell, 2);
+         });
+         game.ticks(65);
+         bot.runOnServer(player -> {
+            assertTrue(SummonHelper.getSummons(player.getServer(), new EntityCasterRef(player).id()).isEmpty());
+            assertFalse(SkillcastingData.get(player).recasts().hasRecast(spell));
+         });
+      }
+   }
+
+   @Test
+   void summonSessionUsesSkillcastingCastResults(Game game, @Plot.Size(24) Plot plot) {
+      game.runOnServer(server -> {
+         var level = server.getLevel(plot.dimension());
+         assertNotNull(level);
+         var fairy = FairySpellbook.TAMABLE_FAIRY.get().create(level);
+         assertNotNull(fairy);
+         fairy.setPos(Vec3.atBottomCenterOf(plot.at(12, 6, 12)));
+         assertTrue(level.addFreshEntity(fairy));
+
+         var spell = SpellRegistry.SUMMON_VEX_SPELL.get();
+         var data = new FairySpellData(spell, 1);
+         var scroll = new ItemStack(ItemRegistry.SCROLL.get());
+         FairyScrolls.set(spell, 1, scroll);
+         var state = fairy.getFairyState();
+         state.setSpell(0, scroll);
+         state.setSlotMode(0, FairyState.MODE_RANGED);
+         long now = level.getGameTime();
+         try {
+            assertEquals(FairySpellCaster.CastOutcome.CONTINUOUS_STARTED,
+               FairySpellCaster.cast(fairy, state, 0, data, null, false));
+            int ticks = state.getContinuousCast().getRemainingCastTicks();
+            for (int i = 0; i < ticks; i++) FairySpellCaster.tickContinuousCast(fairy, state, level);
+
+            assertFalse(state.isMultiCasting());
+            var session = state.getSummonSession();
+            assertNotNull(session);
+            var summons = SummonHelper.getSummons(server, new EntityCasterRef(fairy).id());
+            assertFalse(summons.isEmpty());
+            assertEquals(java.util.Set.copyOf(summons.stream().map(net.minecraft.world.entity.Entity::getUUID).toList()), session.getSummons());
+            FairySpellCaster.tickSummonSession(fairy, state, level, now + 200);
+            assertNull(state.getSummonSession());
+            assertTrue(summons.stream().allMatch(net.minecraft.world.entity.Entity::isRemoved));
          } finally {
-            FairyLivingSongManager.stopSong(player);
-            maxMana.setBaseValue(previousMaxMana);
-            magic.setMana(mana);
-            singer.discard();
+            FairySpellCaster.recallSummons(fairy, state, level, now);
+            fairy.discard();
          }
       });
+   }
+
+   @Test
+   void summonedFairiesUseSkillcastingLifetime(Game game, @Bot.Name("SummonLifetime") Bot bot) {
+      int summonId = bot.onServer(player -> {
+         var level = player.serverLevel();
+         var summon = FairySpellbook.SUMMONED_CIRNO.get().create(level);
+         assertNotNull(summon);
+         summon.setPos(player.position().add(2, 1, 0));
+         summon.setNoGravity(true);
+         summon.setOwnerUUID(player.getUUID());
+         summon.setTame(true, false);
+         var spell = FairySpellbook.ICE_FAIRY_SPELL.get();
+         var context = context(player, spell, 1);
+         assertSame(summon, SummonManager.summon(context, summon, 30));
+         return summon.getId();
+      });
+      game.ticks(5);
+      bot.runOnServer(player -> {
+         var summon = player.serverLevel().getEntity(summonId);
+         assertNotNull(summon);
+         assertTrue(SummonHelper.isSummon(summon));
+         var tag = new CompoundTag();
+         assertTrue(summon.save(tag));
+         assertFalse(tag.contains("SummonedTicksLeft"));
+      });
+      game.ticks(32);
+      bot.runOnServer(player -> assertNull(player.serverLevel().getEntity(summonId)));
+   }
+
+   private static void prepareSpellbookCaster(Game game, Bot bot) {
+      var restore = bot.onServer(player -> {
+         var maxMana = player.getAttribute(AttributeRegistry.MAX_MANA);
+         assertNotNull(maxMana);
+         var data = MagicData.get(player);
+         double previousMax = maxMana.getBaseValue();
+         float previousMana = data.getMana();
+         maxMana.setBaseValue(1000);
+         data.setMana(1000);
+         return (Runnable) () -> {
+            maxMana.setBaseValue(previousMax);
+            data.setMana(previousMana);
+         };
+      });
+      game.afterTest(server -> restore.run());
+   }
+
+   private static void beginSpellbookCast(ServerPlayer player, AbstractSpell spell, int rank) {
+      var caster = new EntityCasterRef(player);
+      var source = CastSource.of(SpellCastSources.SPELLBOOK, EquipmentSlot.MAINHAND);
+      assertTrue(SkillcastingManager.attemptInitiateCast(caster, spell.holder(), rank, source));
    }
 
    @Test
@@ -237,7 +439,8 @@ class FairySpellbookRegressionTest {
          assertTrue(level.addFreshEntity(target));
          try {
             float before = target.getHealth();
-            FairySpellbook.PERFECT_FREEZE_SPELL.get().onCast(level, 2, caster, CastSource.MOB, new MagicData(true));
+            var spell = FairySpellbook.PERFECT_FREEZE_SPELL.get();
+            spell.onCast(level, context(caster, spell, 2));
             assertTrue(target.getHealth() < before);
             var debuff = target.getEffect(FairySpellbook.FROST_VULNERABILITY_EFFECT);
             assertNotNull(debuff);
@@ -304,7 +507,7 @@ class FairySpellbookRegressionTest {
                int slot = optionalSlots[i];
                var registered = SpellRegistry.getSpell(ResourceLocation.parse(optional.get(i)));
                var assigned = FairySpellCaster.readScroll(state.getSpell(slot));
-               if (registered == null || registered == SpellRegistry.none()) {
+               if (registered == null) {
                   assertNull(assigned, optional.get(i));
                } else {
                   assertNotNull(assigned, optional.get(i));
@@ -313,9 +516,10 @@ class FairySpellbookRegressionTest {
                }
             }
 
-            assertEquals("irons_spellbooks:lightning_bolt", FairySpellCaster.readScroll(state.getSpell(4)).getSpell().getSpellId());
-            assertEquals("irons_spellbooks:counterspell", FairySpellCaster.readScroll(state.getSpell(6)).getSpell().getSpellId());
+            assertEquals("irons_spellbooks:lightning_bolt", FairySpellCaster.readScroll(state.getSpell(4)).getSpell().getSkillId().toString());
+            assertEquals("irons_spellbooks:counterspell", FairySpellCaster.readScroll(state.getSpell(6)).getSpell().getSkillId().toString());
             assertEquals(FairyState.MODE_RANGED, state.getSlotMode(6));
+            assertTrue(luna.respondToAttack(target));
             var data = FairySpellCaster.readScroll(state.getSpell(1));
             assertNotNull(data);
             assertSame(SpellRegistry.ELDRITCH_BLAST_SPELL.get(), data.getSpell());
@@ -448,8 +652,7 @@ class FairySpellbookRegressionTest {
          var field = new FrostField(world);
          field.setOwner(cirno);
          try {
-            assertTrue(DamageSources.isFriendlyFireBetween(cirno, player));
-            assertTrue(DamageSources.isFriendlyFireBetween(player, cirno));
+            assertTrue(Allyship.isFriendlyFireBetween(cirno, player));
             int before = player.getTicksFrozen();
             field.applyEffect(player);
             assertEquals(before, player.getTicksFrozen());
@@ -457,7 +660,7 @@ class FairySpellbookRegressionTest {
             assertTrue(enemy.getTicksFrozen() > 0);
 
             var spell = SpellRegistry.getSpell(ResourceLocation.parse("irons_spellbooks:ray_of_frost"));
-            var source = spell.getDamageSource(field, cirno).setFreezeTicks(50);
+            var source = spell.getDamageSource(player.level(), field, cirno).setFreezeTicks(50);
             float health = player.getHealth();
             assertFalse(DamageSources.applyDamage(player, 5, source));
             assertEquals(health, player.getHealth());
@@ -537,6 +740,12 @@ class FairySpellbookRegressionTest {
             yoru.tick();
             assertEquals(42.0F, yoru.getHealth());
             double dayPower = yoru.getAttributeValue(AttributeRegistry.SPELL_POWER);
+            var bloodSpell = SpellRegistry.BLOOD_SLASH_SPELL.get();
+            var fireSpell = SpellRegistry.FIRE_ARROW_SPELL.get();
+            float dayBlood = bloodSpell.getSpellPowerMultiplier(context(yoru, bloodSpell, 1));
+            float dayFire = fireSpell.getSpellPowerMultiplier(context(yoru, fireSpell, 1));
+            assertEquals(1.5, dayBlood / bloodSpell.getConfigPowerMultiplier(), 0.001);
+            assertEquals(1.0, dayFire / fireSpell.getConfigPowerMultiplier(), 0.001);
 
             for (int time : new int[]{13_000, 23_000}) {
                level.setDayTime(time);
@@ -548,6 +757,8 @@ class FairySpellbookRegressionTest {
                yoru.tick();
                assertEquals(50.0F, yoru.getHealth());
                assertEquals(dayPower * 2, yoru.getAttributeValue(AttributeRegistry.SPELL_POWER), 0.001);
+               assertEquals(dayBlood * 2, bloodSpell.getSpellPowerMultiplier(context(yoru, bloodSpell, 1)), 0.001);
+               assertEquals(dayFire * 2, fireSpell.getSpellPowerMultiplier(context(yoru, fireSpell, 1)), 0.001);
             }
 
             level.setDayTime(23_001);
@@ -563,7 +774,7 @@ class FairySpellbookRegressionTest {
             assertNotNull(caster);
             try {
                holyVictim.setPos(yoru.position());
-               var holy = SpellRegistry.DIVINE_SMITE_SPELL.get().getDamageSource(caster);
+               var holy = SpellRegistry.DIVINE_SMITE_SPELL.get().getDamageSource(level, caster, caster);
                assertTrue(DamageSources.applyDamage(holyVictim, 1000, holy));
                assertTrue(holyVictim.isDeadOrDying());
                var holySave = new CompoundTag();
@@ -639,11 +850,11 @@ class FairySpellbookRegressionTest {
             for (int slot = 0; slot < ids.length; slot++) {
                var registered = SpellRegistry.getSpell(ResourceLocation.parse(ids[slot]));
                var data = FairySpellCaster.readScroll(state.getSpell(slot));
-               if (registered == null || registered == SpellRegistry.none()) {
+               if (registered == null) {
                   assertNull(data, ids[slot]);
                } else {
                   assertNotNull(data, ids[slot]);
-                  assertEquals(ids[slot], data.getSpell().getSpellId());
+                  assertEquals(ids[slot], data.getSpell().getSkillId().toString());
                   assertEquals(registered.getMaxLevel(), data.getLevel());
                }
             }
@@ -663,6 +874,7 @@ class FairySpellbookRegressionTest {
             assertArrayEquals(new int[]{1, 2, 5}, yoru.getCustomMultiCastConfig(ids[0], 1));
 
             var bloodStep = FairySpellCaster.readScroll(state.getSpell(0));
+            assertTrue(yoru.respondToAttack(target));
             var outcome = FairySpellCaster.cast(yoru, state, 0, bloodStep, target, false);
             assertTrue(outcome == FairySpellCaster.CastOutcome.COMPLETED || outcome == FairySpellCaster.CastOutcome.MULTI_STARTED);
             var needles = level.getEntitiesOfClass(BloodNeedle.class, area, needle -> needle.getOwner() == yoru);
@@ -700,19 +912,19 @@ class FairySpellbookRegressionTest {
          try {
             yoru.setHealth(30);
             float health = target.getHealth();
-            var needles = SpellRegistry.BLOOD_NEEDLES_SPELL.get().getDamageSource(yoru);
+            var needles = SpellRegistry.BLOOD_NEEDLES_SPELL.get().getDamageSource(level, yoru, yoru);
             assertTrue(target.hurt(needles, 12));
             assertEquals(30 + (health - target.getHealth()) * (0.25F + needles.getLifestealPercent()), yoru.getHealth(), 0.001F);
 
             yoru.setHealth(30);
             target.invulnerableTime = 0;
             health = target.getHealth();
-            var slash = SpellRegistry.BLOOD_SLASH_SPELL.get().getDamageSource(yoru);
+            var slash = SpellRegistry.BLOOD_SLASH_SPELL.get().getDamageSource(level, yoru, yoru);
             assertTrue(target.hurt(slash, 12));
             assertEquals(30 + (health - target.getHealth()) * (0.25F + slash.getLifestealPercent()), yoru.getHealth(), 0.001F);
             float healed = yoru.getHealth();
             target.invulnerableTime = 0;
-            assertTrue(target.hurt(SpellRegistry.FIRE_ARROW_SPELL.get().getDamageSource(yoru), 8));
+            assertTrue(target.hurt(SpellRegistry.FIRE_ARROW_SPELL.get().getDamageSource(level, yoru, yoru), 8));
             assertEquals(healed, yoru.getHealth());
          } finally {
             target.discard();
@@ -731,10 +943,11 @@ class FairySpellbookRegressionTest {
          fairy.setPos(player.position());
          fairy.setOwnerUUID(player.getUUID());
          fairy.setTame(true, false);
-         var magic = new MagicData(true);
-         magic.setAdditionalCastData(new TargetEntityCastData(player));
+         var spell = FairySpellbook.FAIRY_BLESSING_SPELL.get();
+         var context = context(fairy, spell, 1);
+         context.set(SkillcastingComponentTypes.TARGETED_ENTITIES, new TargetedEntitiesData(player));
          try {
-            FairySpellbook.FAIRY_BLESSING_SPELL.get().onCast(level, 1, fairy, CastSource.MOB, magic);
+            spell.onCast(level, context);
             assertTrue(player.hasEffect(FairySpellbook.FAIRY_BLESSING_EFFECT));
          } finally {
             player.removeEffect(FairySpellbook.FAIRY_BLESSING_EFFECT);
@@ -781,6 +994,8 @@ class FairySpellbookRegressionTest {
          assertNotNull(fairy);
          assertNotNull(zombie);
          assertTrue(FairyConfig.isAutoAttackBlacklisted(wildType));
+         BuiltInRegistries.ENTITY_TYPE.getOptional(ResourceLocation.parse("touhou_little_maid_spell:stellar_witch"))
+            .ifPresent(type -> assertTrue(FairyConfig.isAutoAttackBlacklisted(type)));
          fairy.setPos(Vec3.atBottomCenterOf(plot.at(12, 5, 12)));
          wild.setPos(Vec3.atBottomCenterOf(plot.at(13, 5, 12)));
          zombie.setPos(Vec3.atBottomCenterOf(plot.at(16, 5, 12)));
@@ -793,6 +1008,18 @@ class FairySpellbookRegressionTest {
             FairyBehaviour.tick(fairy, level);
             assertSame(zombie, fairy.getTarget());
 
+            fairy.getFairyState().setAutoAttackEnabled(false);
+            assertNull(fairy.resolveCombatTarget(level), "Passive fairy kept an automatically acquired target");
+            assertFalse(fairy.trySetAutoAttackTarget(zombie), "Passive fairy acquired a bystander");
+            fairy.setTarget(zombie);
+            assertSame(zombie, fairy.getTarget(), "Passive fairy refused an external target");
+            fairy.setTarget(null);
+            assertSame(zombie, fairy.getTarget(), "External clear removed a valid target");
+            assertTrue(fairy.respondToAttack(wild));
+            assertSame(wild, fairy.getTarget());
+            wild.discard();
+            assertSame(zombie, fairy.resolveCombatTarget(level), "Fairy lost its first target after retaliation");
+            fairy.getFairyState().setAutoAttackEnabled(true);
             fairy.clearTarget();
             zombie.discard();
             FairyBehaviour.tick(fairy, level);
@@ -877,10 +1104,10 @@ class FairySpellbookRegressionTest {
          assertTrue(fairy.isFairyWandering());
          assertEquals(10, fairy.getFairyState().getWanderRadius());
          assertEquals(fairy.position(), fairy.getFairyState().getWanderCenter());
-         var scroll = ISpellContainer.get(fairy.getFairyState().getSpell(5));
+         var scroll = FairyScrolls.read(fairy.getFairyState().getSpell(5));
          assertNotNull(scroll);
-         assertEquals(3, scroll.getSpellAtIndex(0).getLevel());
-         assertEquals("irons_spellbooks:heal", scroll.getSpellAtIndex(0).getSpell().getSpellId());
+         assertEquals(3, scroll.getLevel());
+         assertEquals("irons_spellbooks:heal", scroll.getSpell().getSkillId().toString());
          var stored = new CompoundTag();
          assertTrue(fairy.save(stored));
          var copy = FairySpellbook.TAMABLE_FAIRY.get().create(level);
@@ -906,7 +1133,7 @@ class FairySpellbookRegressionTest {
          assertEquals(origin.add(step), cirno.position());
 
          cirno.setPos(origin);
-         var freeze = new SpellData(FairySpellbook.PERFECT_FREEZE_SPELL.get(), 1);
+         var freeze = new FairySpellData(FairySpellbook.PERFECT_FREEZE_SPELL.get(), 1);
          cirno.getFairyState().setContinuousCast(new FairyState.ContinuousCastSession(0, freeze, null, false));
          cirno.move(MoverType.SELF, step);
          assertEquals(origin.add(step.scale(0.5)), cirno.position());
@@ -951,6 +1178,53 @@ class FairySpellbookRegressionTest {
             first.discard();
             second.discard();
          }
+      });
+   }
+
+   @Test
+   void readsIron3ScrollsStoredInFairyState(Game game) {
+      game.runOnServer(server -> {
+         var level = server.overworld();
+
+         // Iron's Spells 3.16.5 saved its scroll in this item component.
+         var legacySlot = new CompoundTag();
+         legacySlot.putString("id", "fairy_spellbook:perfect_freeze");
+         legacySlot.putInt("index", 0);
+         legacySlot.putInt("level", 2);
+         var spellSlots = new ListTag();
+         spellSlots.add(legacySlot);
+
+         var legacyContainer = new CompoundTag();
+         legacyContainer.putInt("maxSpells", 1);
+         legacyContainer.putBoolean("mustEquip", false);
+         legacyContainer.putBoolean("spellWheel", false);
+         legacyContainer.put("data", spellSlots);
+         var components = new CompoundTag();
+         components.put("irons_spellbooks:spell_container", legacyContainer);
+         var legacyScroll = new CompoundTag();
+         legacyScroll.putString("id", "irons_spellbooks:scroll");
+         legacyScroll.putInt("count", 1);
+         legacyScroll.put("components", components);
+
+         var spells = new ListTag();
+         spells.add(legacyScroll);
+         var savedFairy = new CompoundTag();
+         savedFairy.put("Spells", spells);
+         var state = new FairyState();
+         state.loadFromTag(savedFairy, level.registryAccess());
+
+         var stack = state.getSpell(0);
+         assertTrue(stack.has(ComponentRegistry.SPELL_CONTAINER));
+         var migrated = FairyScrolls.read(stack);
+         assertNotNull(migrated);
+         assertSame(FairySpellbook.PERFECT_FREEZE_SPELL.get(), migrated.getSpell());
+         assertEquals(2, migrated.getLevel());
+         assertTrue(stack.has(ComponentRegistry.SCROLL_CONTAINER));
+         assertFalse(stack.has(ComponentRegistry.SPELL_CONTAINER));
+
+         var reloaded = new FairyState();
+         reloaded.loadFromTag(state.saveToTag(level.registryAccess()), level.registryAccess());
+         assertEquals(migrated, FairyScrolls.read(reloaded.getSpell(0)));
       });
    }
 

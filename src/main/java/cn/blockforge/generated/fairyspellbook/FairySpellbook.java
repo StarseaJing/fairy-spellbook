@@ -23,9 +23,10 @@ import cn.blockforge.generated.fairyspellbook.spell.FairyLivingSongSpell;
 import cn.blockforge.generated.fairyspellbook.spell.IceFairySpell;
 import cn.blockforge.generated.fairyspellbook.spell.PerfectFreezeSpell;
 import com.mojang.logging.LogUtils;
-import io.redspace.ironsspellbooks.api.registry.SpellRegistry;
-import io.redspace.ironsspellbooks.api.spells.AbstractSpell;
-import io.redspace.ironsspellbooks.api.spells.ISpellContainer;
+import io.redspace.skillcasting.registry.SkillcastingRegistries;
+import io.redspace.skillcasting.skill.AbstractSkill;
+import io.redspace.ironsspellbooks.spells.AbstractSpell;
+import cn.blockforge.generated.fairyspellbook.spell.FairyScrolls;
 import java.util.Comparator;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.network.chat.Component;
@@ -101,13 +102,13 @@ public final class FairySpellbook {
    public static final DeferredHolder<Item, Item> ICE_FAIRY_ADVANCEMENT_ICON = ITEMS.register(
       "ice_fairy_advancement_icon", () -> new Item(new Item.Properties())
    );
-   public static final DeferredRegister<AbstractSpell> SPELLS = DeferredRegister.create(SpellRegistry.SPELL_REGISTRY_KEY, MOD_ID);
-   public static final DeferredHolder<AbstractSpell, AbstractSpell> FAIRY_FEAST_SPELL = SPELLS.register("fairy_feast", FairyFeastSpell::new);
-   public static final DeferredHolder<AbstractSpell, AbstractSpell> FAIRY_BLESSING_SPELL = SPELLS.register("fairy_blessing", FairyBlessingSpell::new);
-   public static final DeferredHolder<AbstractSpell, AbstractSpell> LIFE_LINK_SPELL = SPELLS.register("life_link", FairyLifeLinkSpell::new);
-   public static final DeferredHolder<AbstractSpell, AbstractSpell> LIVING_SONG_SPELL = SPELLS.register("living_song", FairyLivingSongSpell::new);
-   public static final DeferredHolder<AbstractSpell, AbstractSpell> ICE_FAIRY_SPELL = SPELLS.register("ice_fairy", IceFairySpell::new);
-   public static final DeferredHolder<AbstractSpell, AbstractSpell> PERFECT_FREEZE_SPELL = SPELLS.register(PerfectFreezeSpell.NAME, PerfectFreezeSpell::new);
+   public static final DeferredRegister<AbstractSkill> SPELLS = DeferredRegister.create(SkillcastingRegistries.SKILL_REGISTRY_KEY, MOD_ID);
+   public static final DeferredHolder<AbstractSkill, AbstractSpell> FAIRY_FEAST_SPELL = SPELLS.register("fairy_feast", FairyFeastSpell::new);
+   public static final DeferredHolder<AbstractSkill, AbstractSpell> FAIRY_BLESSING_SPELL = SPELLS.register("fairy_blessing", FairyBlessingSpell::new);
+   public static final DeferredHolder<AbstractSkill, AbstractSpell> LIFE_LINK_SPELL = SPELLS.register("life_link", FairyLifeLinkSpell::new);
+   public static final DeferredHolder<AbstractSkill, AbstractSpell> LIVING_SONG_SPELL = SPELLS.register("living_song", FairyLivingSongSpell::new);
+   public static final DeferredHolder<AbstractSkill, AbstractSpell> ICE_FAIRY_SPELL = SPELLS.register("ice_fairy", IceFairySpell::new);
+   public static final DeferredHolder<AbstractSkill, AbstractSpell> PERFECT_FREEZE_SPELL = SPELLS.register(PerfectFreezeSpell.NAME, PerfectFreezeSpell::new);
    public static final DeferredRegister<CreativeModeTab> CREATIVE_TABS = DeferredRegister.create(Registries.CREATIVE_MODE_TAB, "fairy_spellbook");
    public static final DeferredHolder<CreativeModeTab, CreativeModeTab> FAIRY_TAB = CREATIVE_TABS.register(
       "fairy_spellbook",
@@ -121,6 +122,7 @@ public final class FairySpellbook {
             output.accept(ARCANE_CANDY.get());
             SPELLS.getEntries().stream()
                .map(DeferredHolder::get)
+               .map(AbstractSpell.class::cast)
                .sorted(Comparator.comparing(spell -> spell.getSchoolType().getId()))
                .forEach(spell -> acceptScroll(output, spell));
          })
@@ -170,7 +172,7 @@ public final class FairySpellbook {
       int maxLevel = Math.max(minLevel, spell.getMaxLevel());
       for (int level = minLevel; level <= maxLevel; level++) {
          ItemStack stack = new ItemStack(io.redspace.ironsspellbooks.registries.ItemRegistry.SCROLL.get());
-         ISpellContainer.createScrollContainer(spell, level, stack);
+         FairyScrolls.set(spell, level, stack);
          output.accept(stack);
       }
    }

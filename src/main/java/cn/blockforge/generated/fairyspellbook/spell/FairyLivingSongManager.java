@@ -3,8 +3,8 @@ package cn.blockforge.generated.fairyspellbook.spell;
 import cn.blockforge.generated.fairyspellbook.data.FairyState;
 import cn.blockforge.generated.fairyspellbook.entity.TamableFairyEntity;
 import cn.blockforge.generated.fairyspellbook.network.SongMusicPacket;
-import io.redspace.ironsspellbooks.api.registry.AttributeRegistry;
-import io.redspace.ironsspellbooks.capabilities.magic.SummonManager;
+import io.redspace.ironsspellbooks.registries.AttributeRegistry;
+import io.redspace.skillcasting.summon.SummonHelper;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -377,7 +377,7 @@ public final class FairyLivingSongManager {
       }
 
       // 铁魔法召唤出来的仆从：通过召唤者 UUID 认主人。
-      Entity summonOwner = SummonManager.getOwner(entity);
+      Entity summonOwner = SummonHelper.getOwner(entity);
       if (summonOwner != null) {
          return player.getUUID().equals(summonOwner.getUUID());
       }
@@ -415,7 +415,7 @@ public final class FairyLivingSongManager {
 
    private static void updateSpellAttributes(LivingEntity target, int spellLevel, int count) {
       updateSpellAttributes(target.getAttribute(AttributeRegistry.MANA_REGEN),
-         target.getAttribute(AttributeRegistry.COOLDOWN_REDUCTION), spellLevel, count);
+         target.getAttribute(io.redspace.skillcasting.registry.SkillcastingAttributes.COOLDOWN_REDUCTION), spellLevel, count);
    }
 
    /** 玩家和女仆共用相同的瞬时修饰器；数量归零仅撤销本次歌唱的加成。 */

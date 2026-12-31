@@ -2,7 +2,7 @@ package cn.blockforge.generated.fairyspellbook.compat;
 
 import com.github.tartaricacid.touhoulittlemaid.entity.passive.EntityMaid;
 import com.github.tartaricacid.touhoulittlemaid.init.InitEntities;
-import io.redspace.ironsspellbooks.api.registry.AttributeRegistry;
+import io.redspace.ironsspellbooks.registries.AttributeRegistry;
 import net.minecraft.core.Holder;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
@@ -17,7 +17,7 @@ public final class MaidAttributes {
    public static void onEntityAttributeModification(EntityAttributeModificationEvent event) {
       EntityType<EntityMaid> maidType = InitEntities.MAID.get();
       addIfAbsent(event, maidType, AttributeRegistry.MANA_REGEN);
-      addIfAbsent(event, maidType, AttributeRegistry.COOLDOWN_REDUCTION);
+      addIfAbsent(event, maidType, io.redspace.skillcasting.registry.SkillcastingAttributes.COOLDOWN_REDUCTION);
    }
 
    private static void addIfAbsent(EntityAttributeModificationEvent event, EntityType<? extends LivingEntity> type, Holder<Attribute> attribute) {

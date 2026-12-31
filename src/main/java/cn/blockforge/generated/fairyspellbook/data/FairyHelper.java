@@ -3,7 +3,7 @@ package cn.blockforge.generated.fairyspellbook.data;
 import cn.blockforge.generated.fairyspellbook.api.CombatHealth;
 import cn.blockforge.generated.fairyspellbook.entity.TamableFairyEntity;
 import com.github.tartaricacid.touhoulittlemaid.entity.passive.EntityMaid;
-import io.redspace.ironsspellbooks.capabilities.magic.SummonManager;
+import io.redspace.skillcasting.summon.SummonHelper;
 import java.util.UUID;
 import javax.annotation.Nullable;
 import net.minecraft.world.entity.Entity;
@@ -61,7 +61,7 @@ public final class FairyHelper {
       }
 
       try {
-         Entity summoner = SummonManager.getOwner(other);
+         Entity summoner = SummonHelper.getOwner(other);
          if (summoner == null) {
             return false;
          }

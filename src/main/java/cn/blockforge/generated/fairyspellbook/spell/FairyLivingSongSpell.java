@@ -2,20 +2,24 @@ package cn.blockforge.generated.fairyspellbook.spell;
 
 import cn.blockforge.generated.fairyspellbook.FairySpellbook;
 import cn.blockforge.generated.fairyspellbook.entity.TamableFairyEntity;
-import io.redspace.ironsspellbooks.api.config.DefaultConfig;
-import io.redspace.ironsspellbooks.api.config.SpellConfigManager;
-import io.redspace.ironsspellbooks.api.config.SpellConfigParameter;
-import io.redspace.ironsspellbooks.api.magic.MagicData;
-import io.redspace.ironsspellbooks.api.registry.SchoolRegistry;
-import io.redspace.ironsspellbooks.api.spells.AbstractSpell;
-import io.redspace.ironsspellbooks.api.spells.CastResult;
-import io.redspace.ironsspellbooks.api.spells.CastSource;
-import io.redspace.ironsspellbooks.api.spells.CastType;
-import io.redspace.ironsspellbooks.api.spells.ICastDataSerializable;
-import io.redspace.ironsspellbooks.api.spells.SpellRarity;
-import io.redspace.ironsspellbooks.capabilities.magic.PlayerRecasts;
-import io.redspace.ironsspellbooks.capabilities.magic.RecastInstance;
-import io.redspace.ironsspellbooks.capabilities.magic.RecastResult;
+import io.redspace.ironsspellbooks.config.spell_config.DefaultConfig;
+import io.redspace.ironsspellbooks.config.spell_config.SpellConfigManager;
+import io.redspace.ironsspellbooks.config.spell_config.SpellConfigParameter;
+import io.redspace.ironsspellbooks.registries.SchoolRegistry;
+import io.redspace.ironsspellbooks.spells.AbstractSpell;
+import io.redspace.ironsspellbooks.spells.SpellcastingComponentTypes;
+import io.redspace.skillcasting.cast.CastResult;
+import io.redspace.skillcasting.cast.CastSource;
+import io.redspace.skillcasting.cast.CastType;
+import io.redspace.ironsspellbooks.spells.SpellRarity;
+import io.redspace.skillcasting.recast.RecastResult;
+import io.redspace.skillcasting.recast.RecastConfig;
+import io.redspace.ironsspellbooks.spells.SpellCastSources;
+import io.redspace.skillcasting.cast.CastContext;
+import io.redspace.skillcasting.cast.CastEndReason;
+import io.redspace.skillcasting.registry.SkillcastingComponentTypes;
+import io.redspace.skillcasting.component.TargetedEntitiesData;
+import io.redspace.skillcasting.skill.PlayableSound;
 import java.util.List;
 import java.util.Optional;
 import net.minecraft.ChatFormatting;
@@ -53,11 +57,9 @@ public class FairyLivingSongSpell extends AbstractSpell {
    /** 第一次施放 + 一次「主动取消」的重施。 */
    private static final int RECAST_USE_COUNT = 2;
 
-   private final ResourceLocation spellId;
    private final DefaultConfig defaultConfig;
 
    public FairyLivingSongSpell() {
-      this.spellId = ResourceLocation.fromNamespaceAndPath(FairySpellbook.MOD_ID, NAME);
       this.defaultConfig = new DefaultConfig()
          .setMinRarity(SpellRarity.LEGENDARY)
          .setSchoolResource(SchoolRegistry.NATURE_RESOURCE)
@@ -69,11 +71,6 @@ public class FairyLivingSongSpell extends AbstractSpell {
       this.baseSpellPower = 1;
       this.spellPowerPerLevel = 0;
       this.castTime = CAST_TIME_TICKS;
-   }
-
-   @Override
-   public ResourceLocation getSpellResource() {
-      return this.spellId;
    }
 
    @Override
@@ -94,40 +91,27 @@ public class FairyLivingSongSpell extends AbstractSpell {
    }
 
    @Override
-   public int getManaCost(int level) {
-      int base = manaForLevel(level);
-      try {
-         double multiplier = SpellConfigManager.getSpellConfigValue(this, SpellConfigParameter.MANA_MULTIPLIER);
-         return (int)((double)base * multiplier);
-      } catch (Exception ignored) {
-         return base;
+   public void buildContextComponents(CastContext context) {
+      super.buildContextComponents(context);
+      double multiplier = SpellConfigManager.getSpellConfigValue(this, SpellConfigParameter.MANA_MULTIPLIER);
+      context.set(SpellcastingComponentTypes.MANA_COST, (int)(manaForLevel(context.getSkillLevel()) * multiplier));
+   }
+   @Override
+   public Optional<RecastConfig> provideRecastConfig(CastContext context) {
+      return Optional.of(new RecastConfig(2, DURATION_TICKS));
+   }
+
+   @Override
+   public CastResult canBeCastBy(CastContext context) {
+      if (context.getCastSource().isType(SpellCastSources.SCROLL)) {
+         return CastResult.failure(Component.translatable("message.fairy_spellbook.living_song_scroll_disabled").withStyle(ChatFormatting.RED));
       }
+      return super.canBeCastBy(context);
    }
 
    @Override
-   public int getRecastCount(int spellLevel, LivingEntity caster) {
-      // onCast 手动挂载用于结束歌唱的第二段重施。
-      return 0;
-   }
-
-   @Override
-   public CastResult canBeCastedBy(int spellLevel, CastSource castSource, MagicData magicData, Player player) {
-      if (castSource == CastSource.SCROLL) {
-         return new CastResult(
-            CastResult.Type.FAILURE,
-            Component.translatable("message.fairy_spellbook.living_song_scroll_disabled").withStyle(ChatFormatting.RED)
-         );
-      }
-      return super.canBeCastedBy(spellLevel, castSource, magicData, player);
-   }
-
-   @Override
-   public ICastDataSerializable getEmptyCastData() {
-      return new FairyLivingSongCastData();
-   }
-
-   @Override
-   public List<MutableComponent> getUniqueInfo(int spellLevel, LivingEntity caster) {
+   public List<MutableComponent> getUniqueInfo(CastContext context) {
+      int spellLevel = context.getSkillLevel();
       int level = FairyLivingSongManager.clampSpellLevel(spellLevel);
       return List.of(
          Component.translatable("ui.fairy_spellbook.living_song.radius", CAST_RADIUS),
@@ -146,23 +130,25 @@ public class FairyLivingSongSpell extends AbstractSpell {
    }
 
    @Override
-   public Optional<SoundEvent> getCastStartSound() {
-      return Optional.of(SoundEvents.ENCHANTMENT_TABLE_USE);
+   public Optional<PlayableSound> provideCastStartSound(CastContext context) {
+      return PlayableSound.standard(SoundEvents.ENCHANTMENT_TABLE_USE).toOpt();
    }
 
    @Override
-   public Optional<SoundEvent> getCastFinishSound() {
-      return Optional.of(SoundEvents.AMETHYST_BLOCK_CHIME);
+   public Optional<PlayableSound> provideOnCastSound(CastContext context) {
+      return PlayableSound.standard(SoundEvents.AMETHYST_BLOCK_CHIME).toOpt();
    }
 
    @Override
-   public boolean checkPreCastConditions(Level level, int spellLevel, LivingEntity caster, MagicData magicData) {
+   public boolean checkPreCastConditions(CastContext context) {
+      var caster = context.entityOwner();
+      var level = context.level();
       if (!(caster instanceof Player player)) {
          return false;
       }
 
       // 已经在歌唱时，第二段（取消）不检查周围有没有妖精。
-      if (magicData != null && magicData.getPlayerRecasts() != null && magicData.getPlayerRecasts().hasRecastForSpell(this)) {
+      if (context.getSkillcastingData().recasts().hasRecast(this)) {
          return true;
       }
 
@@ -186,52 +172,21 @@ public class FairyLivingSongSpell extends AbstractSpell {
    }
 
    @Override
-   public void onCast(Level level, int spellLevel, LivingEntity entity, CastSource castSource, MagicData magicData) {
-      if (castSource == CastSource.SCROLL) {
+   public void onCast(ServerLevel level, CastContext context) {
+      if (!(context.entityOwner() instanceof ServerPlayer player) || context.getCastSource().isType(SpellCastSources.SCROLL)) return;
+      if (context.getSkillcastingData().recasts().hasRecast(this)) {
+         FairyLivingSongManager.stopSong(player);
+         player.displayClientMessage(Component.translatable("message.fairy_spellbook.living_song_stopped").withStyle(ChatFormatting.GRAY), true);
          return;
       }
-      if (level instanceof ServerLevel serverLevel && entity instanceof ServerPlayer player && magicData != null) {
-         PlayerRecasts recasts = magicData.getPlayerRecasts();
-         if (recasts != null && recasts.hasRecastForSpell(this)) {
-            // 第二段施法：主动取消当前歌唱。重施的递减与冷却结算交给铁魔法自己处理。
-            FairyLivingSongManager.stopSong(player);
-            player.displayClientMessage(
-               Component.translatable("message.fairy_spellbook.living_song_stopped").withStyle(ChatFormatting.GRAY), true
-            );
-         } else {
-            List<TamableFairyEntity> singers = FairyLivingSongManager.findSingers(serverLevel, player);
-            if (!singers.isEmpty() && FairyLivingSongManager.startSong(serverLevel, player, singers, spellLevel)) {
-               FairyLivingSongCastData data = new FairyLivingSongCastData();
-               for (TamableFairyEntity fairy : singers) {
-                  data.addFairy(fairy.getUUID());
-               }
-
-               if (recasts != null) {
-                  RecastInstance recast = new RecastInstance(
-                     this.getSpellId(),
-                     Math.max(1, spellLevel),
-                     RECAST_USE_COUNT,
-                     DURATION_TICKS,
-                     castSource,
-                     data
-                  );
-                  recasts.addRecast(recast, magicData);
-               }
-
-               player.displayClientMessage(
-                  Component.translatable("message.fairy_spellbook.living_song_started", singers.size()).withStyle(ChatFormatting.GREEN), true
-               );
-            }
-         }
+      List<TamableFairyEntity> singers = FairyLivingSongManager.findSingers(level, player);
+      if (!singers.isEmpty() && FairyLivingSongManager.startSong(level, player, singers, context.getSkillLevel())) {
+         player.displayClientMessage(Component.translatable("message.fairy_spellbook.living_song_started", singers.size()).withStyle(ChatFormatting.GREEN), true);
       }
-
-      super.onCast(level, spellLevel, entity, castSource, magicData);
    }
 
    @Override
-   public void onRecastFinished(ServerPlayer player, RecastInstance recast, RecastResult result, ICastDataSerializable castData) {
-      // 重施超时、取消、被驱散等任何情况：结束歌唱并恢复玩家属性。
-      FairyLivingSongManager.stopSong(player);
-      super.onRecastFinished(player, recast, result, castData);
+   public void onRecastFinished(CastContext context, RecastResult result) {
+      if (context.entityOwner() instanceof ServerPlayer player) FairyLivingSongManager.stopSong(player);
    }
 }

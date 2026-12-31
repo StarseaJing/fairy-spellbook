@@ -8,21 +8,24 @@ import cn.blockforge.generated.fairyspellbook.entity.SummonedFairyEntity;
 import cn.blockforge.generated.fairyspellbook.entity.SummonedFairyEntity;
 import cn.blockforge.generated.fairyspellbook.entity.TamableFairyEntity;
 import com.github.tartaricacid.touhoulittlemaid.entity.passive.EntityMaid;
-import io.redspace.ironsspellbooks.api.config.DefaultConfig;
-import io.redspace.ironsspellbooks.api.config.SpellConfigManager;
-import io.redspace.ironsspellbooks.api.config.SpellConfigParameter;
-import io.redspace.ironsspellbooks.api.magic.MagicData;
-import io.redspace.ironsspellbooks.api.registry.SchoolRegistry;
-import io.redspace.ironsspellbooks.api.spells.AbstractSpell;
-import io.redspace.ironsspellbooks.api.spells.CastSource;
-import io.redspace.ironsspellbooks.api.spells.CastType;
-import io.redspace.ironsspellbooks.api.spells.ICastDataSerializable;
-import io.redspace.ironsspellbooks.api.spells.SpellRarity;
-import io.redspace.ironsspellbooks.capabilities.magic.PlayerRecasts;
-import io.redspace.ironsspellbooks.capabilities.magic.RecastInstance;
-import io.redspace.ironsspellbooks.capabilities.magic.RecastResult;
-import io.redspace.ironsspellbooks.capabilities.magic.SummonManager;
-import io.redspace.ironsspellbooks.capabilities.magic.SummonedEntitiesCastData;
+import io.redspace.ironsspellbooks.config.spell_config.DefaultConfig;
+import io.redspace.ironsspellbooks.config.spell_config.SpellConfigManager;
+import io.redspace.ironsspellbooks.config.spell_config.SpellConfigParameter;
+import io.redspace.ironsspellbooks.registries.SchoolRegistry;
+import io.redspace.ironsspellbooks.spells.AbstractSpell;
+import io.redspace.ironsspellbooks.spells.SpellcastingComponentTypes;
+import io.redspace.skillcasting.cast.CastSource;
+import io.redspace.skillcasting.cast.CastType;
+import io.redspace.ironsspellbooks.spells.SpellRarity;
+import io.redspace.skillcasting.recast.RecastResult;
+import io.redspace.skillcasting.recast.RecastConfig;
+import io.redspace.skillcasting.summon.SummonManager;
+import io.redspace.skillcasting.summon.SummonedEntitiesCastData;
+import io.redspace.skillcasting.cast.CastContext;
+import io.redspace.skillcasting.cast.CastEndReason;
+import io.redspace.skillcasting.registry.SkillcastingComponentTypes;
+import io.redspace.skillcasting.component.TargetedEntitiesData;
+import io.redspace.skillcasting.skill.PlayableSound;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -69,11 +72,9 @@ public class FairyFeastSpell extends AbstractSpell {
    private static final int[] CIRNO_SPAWN_ANGLES = {0, -45, 45, -90, 90, -135, 135, 180};
    private static final double[] CIRNO_SPAWN_HEIGHTS = {0.2, 1.2, 2.2, -0.8};
 
-   private final ResourceLocation spellId;
    private final DefaultConfig defaultConfig;
 
    public FairyFeastSpell() {
-      this.spellId = ResourceLocation.fromNamespaceAndPath(FairySpellbook.MOD_ID, "fairy_feast");
       this.defaultConfig = new DefaultConfig()
          .setMinRarity(SpellRarity.UNCOMMON)
          .setSchoolResource(SchoolRegistry.NATURE_RESOURCE)
@@ -88,11 +89,6 @@ public class FairyFeastSpell extends AbstractSpell {
    }
 
    @Override
-   public ResourceLocation getSpellResource() {
-      return this.spellId;
-   }
-
-   @Override
    public DefaultConfig getDefaultConfig() {
       return this.defaultConfig;
    }
@@ -103,16 +99,11 @@ public class FairyFeastSpell extends AbstractSpell {
    }
 
    @Override
-   public int getManaCost(int level) {
-      int base = manaForLevel(level);
-      try {
-         double multiplier = SpellConfigManager.getSpellConfigValue(this, SpellConfigParameter.MANA_MULTIPLIER);
-         return (int)(base * multiplier);
-      } catch (Exception ignored) {
-         return base;
-      }
+   public void buildContextComponents(CastContext context) {
+      super.buildContextComponents(context);
+      double multiplier = SpellConfigManager.getSpellConfigValue(this, SpellConfigParameter.MANA_MULTIPLIER);
+      context.set(SpellcastingComponentTypes.MANA_COST, (int)(manaForLevel(context.getSkillLevel()) * multiplier));
    }
-
    /** 每级召唤的女仆妖精数量：1 级 1 只、2 级 2 只、3 级 3 只、4 级 4 只。 */
    public static int getSummonCount(int level) {
       return Math.max(1, Math.min(level, MAX_LEVEL));
@@ -128,7 +119,8 @@ public class FairyFeastSpell extends AbstractSpell {
    }
 
    @Override
-   public List<MutableComponent> getUniqueInfo(int spellLevel, LivingEntity caster) {
+   public List<MutableComponent> getUniqueInfo(CastContext context) {
+      int spellLevel = context.getSkillLevel();
       return List.of(
          Component.translatable("ui.fairy_spellbook.fairy_feast.count", getSummonCount(spellLevel)),
          Component.translatable("ui.fairy_spellbook.fairy_feast.health", SummonedFairyEntity.maxHealthForFeastLevel(spellLevel)),
@@ -137,60 +129,40 @@ public class FairyFeastSpell extends AbstractSpell {
    }
 
    @Override
-   public Optional<SoundEvent> getCastStartSound() {
-      return Optional.of(SoundEvents.EVOKER_PREPARE_SUMMON);
+   public Optional<PlayableSound> provideCastStartSound(CastContext context) {
+      return PlayableSound.standard(SoundEvents.EVOKER_PREPARE_SUMMON).toOpt();
    }
 
    @Override
-   public Optional<SoundEvent> getCastFinishSound() {
-      return Optional.of(SoundEvents.EVOKER_CAST_SPELL);
+   public Optional<PlayableSound> provideOnCastSound(CastContext context) {
+      return PlayableSound.standard(SoundEvents.EVOKER_CAST_SPELL).toOpt();
    }
 
    @Override
-   public int getRecastCount(int spellLevel, LivingEntity caster) {
-      return 2;
+   public Optional<RecastConfig> provideRecastConfig(CastContext context) {
+      return Optional.of(new RecastConfig(2, DURATION_TICKS));
    }
 
    @Override
-   public ICastDataSerializable getEmptyCastData() {
-      return new SummonedEntitiesCastData();
+   public boolean checkPreCastConditions(CastContext context) {
+      return context.entityOwner() instanceof LivingEntity caster && FairyHelper.spellOwnerId(caster) != null;
    }
 
    @Override
-   public boolean checkPreCastConditions(Level level, int spellLevel, LivingEntity caster, MagicData magicData) {
-      return FairyHelper.spellOwnerId(caster) != null && super.checkPreCastConditions(level, spellLevel, caster, magicData);
-   }
-
-   @Override
-   public void onCast(Level level, int spellLevel, LivingEntity caster, CastSource source, MagicData magicData) {
+   public void onCast(ServerLevel level, CastContext context) {
+      if (!(context.entityOwner() instanceof LivingEntity caster) || context.getSkillcastingData().recasts().hasRecast(this)) return;
       UUID ownerId = FairyHelper.spellOwnerId(caster);
-      if (level instanceof ServerLevel serverLevel && ownerId != null) {
-         this.summonFairies(serverLevel, caster, ownerId, spellLevel, source, magicData);
-      }
-      super.onCast(level, spellLevel, caster, source, magicData);
-   }
-
-   private void summonFairies(ServerLevel level, LivingEntity caster, UUID ownerId, int spellLevel, CastSource source, MagicData magicData) {
-      // 女仆的临时召唤追踪也读取重施记录；妖精自身则由 FairySpellCaster 负责回收。
-      PlayerRecasts recasts = null;
-      if (caster instanceof ServerPlayer || caster instanceof EntityMaid) {
-         recasts = magicData.getPlayerRecasts();
-         if (recasts == null || recasts.hasRecastForSpell(this)) return;
-      }
-
-      SummonedEntitiesCastData castData = new SummonedEntitiesCastData();
+      if (ownerId == null) return;
+      int spellLevel = context.getSkillLevel();
       int count = getSummonCount(spellLevel);
+      boolean summoned = false;
       for (int i = 0; i < count; i++) {
          TamableFairyEntity fairy = FairyFeastLoadout.summonFairy(level, caster, ownerId, i, count, spellLevel);
-         if (fairy == null || !level.addFreshEntity(fairy)) continue;
-         SummonManager.initSummon(caster, fairy, DURATION_TICKS, castData);
+         if (fairy == null || SummonManager.summon(context, fairy, DURATION_TICKS) == null) continue;
          this.spawnSummonParticles(level, fairy);
+         summoned = true;
       }
-
-      if (recasts == null || castData.getSummons().isEmpty()) return;
-      recasts.addRecast(new RecastInstance(this.getSpellId(), spellLevel, this.getRecastCount(spellLevel, caster),
-         DURATION_TICKS, source, castData), magicData);
-      if (caster instanceof ServerPlayer player) tryWildCirnoEncounter(level, player);
+      if (summoned && caster instanceof ServerPlayer player) tryWildCirnoEncounter(level, player);
    }
 
    private static void tryWildCirnoEncounter(ServerLevel level, ServerPlayer player) {
@@ -252,27 +224,10 @@ public class FairyFeastSpell extends AbstractSpell {
    }
 
    @Override
-   public void onRecastFinished(ServerPlayer player, RecastInstance recast, RecastResult result, ICastDataSerializable castData) {
-      // 只回收女仆妖精，避免误伤玩家或其他实体。
-      if (castData instanceof SummonedEntitiesCastData data && player.level() instanceof ServerLevel serverLevel) {
-         data.getSummons().removeIf(uuid -> {
-            var entity = serverLevel.getEntity(uuid);
-            return entity != null && !(entity instanceof SummonedFairyEntity);
-         });
-      }
-
-      boolean hadSummons = castData instanceof SummonedEntitiesCastData data && !data.getSummons().isEmpty();
-
-      // recastFinishedHelper 会把这次召唤的妖精全部收回；TIMEOUT 时如果佩戴了大召唤师护符它会返回 false，
-      // 但妖精自身还有 10 分钟倒计时，时间到一样会消失。
-      if (SummonManager.recastFinishedHelper(player, recast, result, castData)) {
-         if (hadSummons && result == RecastResult.USED_ALL_RECASTS) {
-            player.displayClientMessage(
-               Component.translatable("message.fairy_spellbook.feast_recalled").withStyle(ChatFormatting.LIGHT_PURPLE), true
-            );
-         }
-
-         super.onRecastFinished(player, recast, result, castData);
+   public void onRecastFinished(CastContext context, RecastResult result) {
+      SummonManager.dismissRecastSummons(context, result);
+      if (result == RecastResult.USED_ALL_RECASTS && context.entityOwner() instanceof ServerPlayer player) {
+         player.displayClientMessage(Component.translatable("message.fairy_spellbook.feast_recalled").withStyle(ChatFormatting.LIGHT_PURPLE), true);
       }
    }
 }

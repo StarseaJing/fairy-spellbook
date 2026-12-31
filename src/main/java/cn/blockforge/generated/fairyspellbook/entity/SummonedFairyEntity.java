@@ -1,6 +1,6 @@
 package cn.blockforge.generated.fairyspellbook.entity;
 
-import io.redspace.ironsspellbooks.entity.mobs.IMagicSummon;
+import io.redspace.skillcasting.summon.ISummon;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.EntityType;
@@ -8,7 +8,7 @@ import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.level.Level;
 
 /** 仅法术生成的实体参与铁魔法的召回和反魔法处理。 */
-public final class SummonedFairyEntity extends TamableFairyEntity implements IMagicSummon {
+public final class SummonedFairyEntity extends TamableFairyEntity implements ISummon {
    private static final String FEAST_LEVEL_TAG = "FeastLevel";
    private int feastLevel = 1;
 
@@ -44,7 +44,7 @@ public final class SummonedFairyEntity extends TamableFairyEntity implements IMa
    }
 
    @Override
-   public void onUnSummon() {
+   public void onUnsummon() {
       if (!this.level().isClientSide && !this.isRemoved()) this.discard();
    }
 }

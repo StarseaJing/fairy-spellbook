@@ -6,6 +6,7 @@ import cn.blockforge.generated.fairyspellbook.ai.FairyOrbitGoal;
 import cn.blockforge.generated.fairyspellbook.ai.FairySingGoal;
 import cn.blockforge.generated.fairyspellbook.ai.FairyWanderGoal;
 import cn.blockforge.generated.fairyspellbook.config.FairyConfig;
+import cn.blockforge.generated.fairyspellbook.data.FairyAggro;
 import cn.blockforge.generated.fairyspellbook.data.FairyAlliance;
 import cn.blockforge.generated.fairyspellbook.data.FairyBoxData;
 import cn.blockforge.generated.fairyspellbook.data.FairyHelper;
@@ -22,8 +23,8 @@ import com.github.tartaricacid.touhoulittlemaid.entity.monster.EntityFairy;
 import com.github.tartaricacid.touhoulittlemaid.entity.monster.FairyType;
 import com.github.tartaricacid.touhoulittlemaid.entity.projectile.DanmakuShoot;
 import com.github.tartaricacid.touhoulittlemaid.init.InitSounds;
-import io.redspace.ironsspellbooks.capabilities.magic.SummonManager;
-import io.redspace.ironsspellbooks.entity.mobs.IMagicSummon;
+import io.redspace.skillcasting.summon.ISummon;
+import io.redspace.skillcasting.summon.SummonHelper;
 import io.redspace.ironsspellbooks.entity.mobs.frozen_humanoid.FrozenHumanoid;
 import java.util.UUID;
 import javax.annotation.Nullable;
@@ -87,10 +88,6 @@ public class TamableFairyEntity extends TamableAnimal implements RangedAttackMob
    /** 被雷电劈中增加最大生命上限的次数：每劈一次 +20，最多累计两次。 */
    private static final String LIGHTNING_STRIKES_TAG = "LightningStrikes";
    private static final String NEXT_LIGHTNING_BONUS_TICK_TAG = "NextLightningBonusTick";
-   /** 仇恨记忆保留多少 tick（200 tick = 10 秒）：敌人隐身/被法术抹掉目标后在这段时间内找回来。 */
-   private static final long AGGRO_MEMORY_TICKS = 200L;
-   /** 目标超过这个距离（格）就算真的跟丢，不再保留仇恨。 */
-   private static final double AGGRO_LEASH_DISTANCE = 48.0;
    private static final int MAX_LIGHTNING_STRIKES = 2;
    private static final double BASE_MAX_HEALTH = 20.0;
    private static final double LIGHTNING_HEALTH_BONUS = 20.0;
@@ -105,7 +102,7 @@ public class TamableFairyEntity extends TamableAnimal implements RangedAttackMob
    private static final EntityDataAccessor<Long> DATA_CURTSY_END = SynchedEntityData.defineId(TamableFairyEntity.class, EntityDataSerializers.LONG);
    private final FairyState fairyState = new FairyState();
    /** 法术召唤出来的妖精还剩多少 tick 就要消失。 */
-   private int summonedTicksLeft;
+   private int legacySummonTicksLeft;
    /** 被雷电劈中提升过最大生命上限的次数（0～2，存盘）。 */
    private int lightningStrikes;
    private long nextLightningBonusTick;
@@ -203,20 +200,31 @@ public class TamableFairyEntity extends TamableAnimal implements RangedAttackMob
    // 同步一次完整的施法事件，避免瞬发法术在同一 tick 开始和结束时丢失动作。
    private static final EntityDataAccessor<CompoundTag> DATA_CAST = SynchedEntityData.defineId(TamableFairyEntity.class, EntityDataSerializers.COMPOUND_TAG);
 
-   public void showCast(String spellId, boolean finish, boolean timed) {
+   public void showCastClip(ResourceLocation clip, ResourceLocation file, boolean timed) {
+      this.showCastClip(clip.toString(), file, timed);
+   }
+
+   public void showCastClip(String clip) {
+      this.showCastClip(clip, null, false);
+   }
+
+   private void showCastClip(String clip, @Nullable ResourceLocation file, boolean timed) {
       CompoundTag event = new CompoundTag();
-      event.putString("Spell", spellId);
-      event.putBoolean("Finish", finish);
+      event.putString("Clip", clip);
+      if (file != null) event.putString("File", file.toString());
       event.putBoolean("Timed", timed);
       event.putLong("Start", this.level().getGameTime());
       this.entityData.set(DATA_CAST, event);
    }
 
-   public void showCastClip(String clip) {
-      CompoundTag event = new CompoundTag();
-      event.putString("Clip", clip);
-      event.putLong("Start", this.level().getGameTime());
-      this.entityData.set(DATA_CAST, event);
+   /** A PASS finish lets the current action finish naturally, including start-only attack animations. */
+   public void finishCastAnimation() {
+      CompoundTag event = this.getCastAnimation();
+      if (event.getBoolean("Timed")) {
+         CompoundTag finishing = event.copy();
+         finishing.putBoolean("Timed", false);
+         this.entityData.set(DATA_CAST, finishing);
+      }
    }
 
    public void stopCastAnimation() {
@@ -313,13 +321,8 @@ public class TamableFairyEntity extends TamableAnimal implements RangedAttackMob
 
    /** 法术召唤出来的妖精：倒计时到了就消失，平时身上冒一点紫色粒子。返回 false 表示这只妖精已经被移除。 */
    private boolean tickSummoned(ServerLevel level) {
-      if (this.summonedTicksLeft > 0) {
-         this.summonedTicksLeft--;
-         if (this.summonedTicksLeft <= 0) {
-            this.discard();
-            return false;
-         }
-      } else {
+      // Skillcasting owns the lifetime of new summons. Keep the countdown only for old saved entities.
+      if (!SummonHelper.isSummon(this) && --this.legacySummonTicksLeft <= 0) {
          this.discard();
          return false;
       }
@@ -474,7 +477,6 @@ public class TamableFairyEntity extends TamableAnimal implements RangedAttackMob
       }
 
       this.clearTarget();
-      state.clearAggroTarget();
       this.setTame(false, false);
       this.setOwnerUUID(null);
       // 无主以后改成游荡，活动范围设在她现在的位置；其余设置原样保留
@@ -551,7 +553,6 @@ public class TamableFairyEntity extends TamableAnimal implements RangedAttackMob
          this.setNoGravity(false);
          this.getNavigation().stop();
          this.clearTarget();
-         this.fairyState.clearAggroTarget();
          this.setCombatLocked(false);
          this.setDeltaMovement(0.0, 0.0, 0.0);
       } else {
@@ -646,105 +647,77 @@ public class TamableFairyEntity extends TamableAnimal implements RangedAttackMob
       return true;
    }
 
-   /**
-    * 敌人用霜步留下的冰雕分身、霜冻死亡留下的冰雕只是替身，不是真正要打的敌人。
-    * 拦截这类替身，妖精就不会被它把仇恨顶掉。
-    */
-   private static boolean isDecoyTarget(@Nullable LivingEntity target) {
-      return target instanceof FrozenHumanoid;
+   /** 选敌、追击、恢复记忆均使用同一距离；跟随时也不能把主人甩在战场外。 */
+   private boolean isPossibleCombatTarget(@Nullable LivingEntity target) {
+      if (target == null || target == this || target.level() != this.level() || target instanceof FrozenHumanoid
+         || !FairyHelper.isAttackableTarget(target) || !FairyAggro.inRange(this.distanceToSqr(target))
+         || FairyHelper.isAlly(this, target)) {
+         return false;
+      }
+      LivingEntity owner = this.isTame() && !this.isFairyWandering() ? this.getOwner() : null;
+      return owner == null || FairyAggro.inRange(owner.distanceToSqr(target));
    }
 
-   /**
-    * 防止仇恨被外部原因弄丢：
-    * <ul>
-    *   <li>霜步留下的冰雕替身会嘲讽周围的怪，这里直接无视它；</li>
-    *   <li>隐身术之类的法术会遍历附近的怪物把目标清成 null，这里在旧目标还活着、没跑远、也不是盟友时保留原来的仇恨。</li>
-    * </ul>
-    * 妖精自己主动放下仇恨的地方一律改调 {@link #clearTarget()}。
-    */
+   /** 检查已有目标能否继续交战。关闭主动攻击后，纯搜索得来的目标不再有效。 */
+   public boolean canEngage(@Nullable LivingEntity target) {
+      return this.isPossibleCombatTarget(target) && (this.fairyState.isAutoAttackEnabled()
+         || this.fairyState.getAggro().isReactive(target.getUUID(), this.level().getGameTime()));
+   }
+
+   /** 妖精自行搜索的目标使用独立入口，不能当作外部指定的目标记住。 */
+   public boolean trySetAutoAttackTarget(LivingEntity target) {
+      return this.fairyState.isAutoAttackEnabled() && this.isPossibleCombatTarget(target)
+         && this.assignCombatTarget(target, false);
+   }
+
+   /** 反击、协助主人和外部指定目标都不要求已有仇恨记录。 */
+   public boolean respondToAttack(LivingEntity target) {
+      if (!this.isPossibleCombatTarget(target)) return false;
+      return this.assignCombatTarget(target, true);
+   }
+
+   private boolean assignCombatTarget(LivingEntity target, boolean reactive) {
+      super.setTarget(target);
+      // Forge 的换目标事件可能被取消，不能把未实际选中的对象记进仇恨。
+      if (super.getTarget() != target) return false;
+      this.fairyState.getAggro().remember(target.getUUID(), this.level().getGameTime(), reactive);
+      return true;
+   }
+
    @Override
    public void setTarget(@Nullable LivingEntity target) {
-      if (target != null && !FairyHelper.isAttackableTarget(target)) {
-         return;
-      }
-
-      if (target != null && target != this && isDecoyTarget(target)) {
-         return;
-      }
-
-      if (target == null) {
-         LivingEntity current = super.getTarget();
-         if (current != null && shouldKeepTargetOnExternalClear(current)) {
-            return;
-         }
-      }
-
-      super.setTarget(target);
-      if (this.fairyState != null) {
-         if (target == null) {
-            this.fairyState.clearAggroTarget();
-         } else {
-            this.rememberAggroTarget(target);
-         }
+      if (target != null) {
+         // 外部指定的目标无需已有交战记录，仍须通过战斗目标检查。
+         this.respondToAttack(target);
+      } else if (!this.canEngage(super.getTarget())) {
+         // 外部 setTarget(null) 只允许清除已经失效的目标，保留其余仇恨记忆。
+         super.setTarget(null);
       }
    }
 
-   /** 妖精自己主动放下仇恨（坐下、被压制、传送、解雇等）时用这个，不受上面的防丢保护拦截。 */
+   /** 待机、歌唱、压制、解雇、收纳等明确脱战行为才清空所有记忆。 */
    public void clearTarget() {
-      this.fairyState.clearAggroTarget();
+      this.fairyState.getAggro().clear();
       super.setTarget(null);
    }
 
-   private boolean shouldKeepTargetOnExternalClear(LivingEntity current) {
-      return current != this
-         && FairyHelper.isAttackableTarget(current)
-         && !FairyHelper.isAlly(this, current)
-         && (double)this.distanceTo(current) <= AGGRO_LEASH_DISTANCE;
-   }
-
-   /** 把当前目标记进仇恨记忆，并把保留时间刷新到 10 秒后。 */
-   public void rememberAggroTarget(LivingEntity target) {
-      if (this.fairyState == null || this.level() == null || this.level().isClientSide) {
-         return;
-      }
-
-      this.fairyState.rememberAggroTarget(target.getUUID(), this.level().getGameTime() + AGGRO_MEMORY_TICKS);
-   }
-
-   /**
-    * 目标被隐身术之类的法术从外部抹掉（或者因为区块卸载等原因丢了引用）以后，
-    * 从仇恨记忆里按 UUID 把还在打的敌人找回来。
-    */
+   /** 在传送后的实际位置校验目标，当前敌人失效时按最近交战顺序恢复。 */
    @Nullable
-   public LivingEntity restoreAggroTarget() {
-      if (!(this.level() instanceof ServerLevel serverLevel)) {
-         return null;
+   public LivingEntity resolveCombatTarget(ServerLevel level) {
+      FairyAggro aggro = this.fairyState.getAggro();
+      LivingEntity current = this.getTarget();
+      if (current != null) {
+         if (this.canEngage(current)) {
+            aggro.remember(current.getUUID(), level.getGameTime(), false);
+            return current;
+         }
+         if (!current.isRemoved() || current.isDeadOrDying()) aggro.forget(current.getUUID());
+         super.setTarget(null);
       }
 
-      UUID uuid = this.fairyState.getAggroTargetUuid();
-      long until = this.fairyState.getAggroTargetUntil();
-      if (uuid == null || serverLevel.getGameTime() > until) {
-         this.fairyState.clearAggroTarget();
-         return null;
-      }
-
-      Entity entity = serverLevel.getEntity(uuid);
-      if (!(entity instanceof LivingEntity living)) {
-         return null;
-      }
-
-      if (isDecoyTarget(living)
-         || !FairyHelper.isAttackableTarget(living)
-         || living == this
-         || FairyHelper.isAlly(this, living)
-         || (double)this.distanceTo(living) > AGGRO_LEASH_DISTANCE) {
-         this.fairyState.clearAggroTarget();
-         return null;
-      }
-
-      super.setTarget(living);
-      this.rememberAggroTarget(living);
-      return living;
+      Entity previous = aggro.restore(level.getGameTime(), level::getEntity,
+         entity -> entity instanceof LivingEntity living && this.canEngage(living));
+      return previous instanceof LivingEntity living && this.assignCombatTarget(living, false) ? living : null;
    }
 
    public boolean isAlliedTo(Entity other) {
@@ -959,7 +932,7 @@ public class TamableFairyEntity extends TamableAnimal implements RangedAttackMob
 
    /** 客户端生成和读取存档都按实体类型判断，不再单独同步可变标志。 */
    public final boolean isSummonedFairy() {
-      return this instanceof IMagicSummon;
+      return this instanceof ISummon;
    }
 
    /** 正在唱「生灵颂歌」时返回 1/2/3/4（播放哪段歌唱动画），没在唱返回 0。 */
@@ -1003,19 +976,13 @@ public class TamableFairyEntity extends TamableAnimal implements RangedAttackMob
       this.idleLookNextChangeTick = tick;
    }
 
-   public int getRemainingSummonTicks() {
-      return this.summonedTicksLeft;
-   }
-
-   public void setRemainingSummonTicks(int ticks) {
-      this.summonedTicksLeft = Math.max(0, ticks);
-   }
-
    public void addAdditionalSaveData(CompoundTag compound) {
       super.addAdditionalSaveData(compound);
       compound.putInt("FairyType", this.getFairyTypeOrdinal());
       compound.putBoolean("IsFairyBaby", this.isBaby());
-      if (this.isSummonedFairy()) compound.putInt("SummonedTicksLeft", this.summonedTicksLeft);
+      if (this.isSummonedFairy() && !SummonHelper.isSummon(this)) {
+         compound.putInt("SummonedTicksLeft", this.legacySummonTicksLeft);
+      }
       compound.putInt(LIGHTNING_STRIKES_TAG, this.lightningStrikes);
       compound.putLong(NEXT_LIGHTNING_BONUS_TICK_TAG, this.nextLightningBonusTick);
       compound.put("FairyState", this.fairyState.saveToTag(this.registryAccess()));
@@ -1032,7 +999,7 @@ public class TamableFairyEntity extends TamableAnimal implements RangedAttackMob
       }
 
       if (this.isSummonedFairy()) {
-         this.summonedTicksLeft = compound.contains("SummonedTicksLeft", 3)
+         this.legacySummonTicksLeft = compound.contains("SummonedTicksLeft", 3)
             ? compound.getInt("SummonedTicksLeft")
             : FairyFeastSpell.DURATION_TICKS;
       }
@@ -1060,9 +1027,6 @@ public class TamableFairyEntity extends TamableAnimal implements RangedAttackMob
    /** 法术召唤的妖精消失时（时间到或被收回）冒一阵粒子、放个音效；唱歌期间只冒粒子不出声。 */
    public void remove(net.minecraft.world.entity.Entity.RemovalReason reason) {
       if (!this.level().isClientSide && this.isSummonedFairy() && reason.shouldDestroy()) {
-         // 召回和自然到期都可能直接 discard，不经过死亡事件。卸载区块不清除归属。
-         SummonManager.removeSummon(this);
-         SummonManager.stopTrackingExpiration(this);
          if (this.level() instanceof ServerLevel serverLevel) {
             serverLevel.sendParticles(
                ParticleTypes.PORTAL, this.getX(), this.getY() + 0.8, this.getZ(), 16, 0.3, 0.4, 0.3, 0.04

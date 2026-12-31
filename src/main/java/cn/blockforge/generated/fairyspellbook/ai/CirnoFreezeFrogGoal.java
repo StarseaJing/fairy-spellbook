@@ -4,8 +4,12 @@ import cn.blockforge.generated.fairyspellbook.api.FairySuppressionZone;
 import cn.blockforge.generated.fairyspellbook.data.FairyState;
 import cn.blockforge.generated.fairyspellbook.effect.FairyIceTomb;
 import cn.blockforge.generated.fairyspellbook.entity.CirnoEntity;
-import io.redspace.ironsspellbooks.api.registry.SpellRegistry;
-import io.redspace.ironsspellbooks.api.spells.AbstractSpell;
+import io.redspace.ironsspellbooks.registries.SpellRegistry;
+import io.redspace.ironsspellbooks.spells.AbstractSpell;
+import io.redspace.skillcasting.cast.CastContext;
+import io.redspace.skillcasting.cast.CastSource;
+import io.redspace.skillcasting.cast.EntityCasterRef;
+import io.redspace.skillcasting.cast.SkillcastingManager;
 import io.redspace.ironsspellbooks.entity.spells.ice_tomb.IceTombEntity;
 import java.util.Comparator;
 import java.util.EnumSet;
@@ -89,7 +93,9 @@ public final class CirnoFreezeFrogGoal extends Goal {
             if (FairyIceTomb.freeze(level, this.frog, false)) {
                this.cirno.showCastClip("iss:instant_projectile");
                AbstractSpell icicle = SpellRegistry.ICICLE_SPELL.get();
-               icicle.playSound(icicle.getCastFinishSound(), this.cirno);
+               CastContext context = SkillcastingManager.buildCastContext(new EntityCasterRef(this.cirno), icicle.holder(), 1, CastSource.EMPTY);
+               icicle.provideOnCastSound(context)
+                  .ifPresent(sound -> sound.play(level, this.cirno.position(), this.cirno.getSoundSource()));
                this.cirno.setNextFrogFreeze(level.getGameTime() + COOLDOWN_TICKS);
             }
             this.pursuitEnds = level.getGameTime();

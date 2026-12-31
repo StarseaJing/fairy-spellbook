@@ -14,9 +14,8 @@ import cn.blockforge.generated.fairyspellbook.entity.TamableFairyEntity;
 import cn.blockforge.generated.fairyspellbook.entity.YoruEntity;
 import cn.blockforge.generated.fairyspellbook.spell.FairySpellCaster;
 import com.github.tartaricacid.touhoulittlemaid.entity.monster.EntityFairy;
-import io.redspace.ironsspellbooks.api.registry.SchoolRegistry;
-import io.redspace.ironsspellbooks.capabilities.magic.SummonManager;
-import io.redspace.ironsspellbooks.damage.SpellDamageSource;
+import io.redspace.ironsspellbooks.registries.SchoolRegistry;
+import io.redspace.ironsspellbooks.spells.SpellDamageSource;
 import io.redspace.ironsspellbooks.effect.AbyssalShroudEffect;
 import io.redspace.ironsspellbooks.effect.EvasionEffect;
 import io.redspace.ironsspellbooks.registries.MobEffectRegistry;
@@ -27,6 +26,7 @@ import net.minecraft.ChatFormatting;
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.tags.DamageTypeTags;
@@ -48,6 +48,7 @@ import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.event.entity.EntityJoinLevelEvent;
 import net.neoforged.neoforge.event.entity.ProjectileImpactEvent;
+import net.neoforged.neoforge.event.entity.player.PlayerEvent;
 import net.neoforged.neoforge.event.entity.living.LivingIncomingDamageEvent;
 import net.neoforged.neoforge.event.entity.living.LivingChangeTargetEvent;
 import net.neoforged.neoforge.event.entity.living.LivingDeathEvent;
@@ -120,6 +121,13 @@ public final class FairyEvents {
    }
 
    @SubscribeEvent
+   public static void onStartTracking(PlayerEvent.StartTracking event) {
+      if (event.getEntity() instanceof ServerPlayer player && event.getTarget() instanceof TamableFairyEntity fairy) {
+         FairySpellCaster.syncCastToTrackingPlayer(fairy, player);
+      }
+   }
+
+   @SubscribeEvent
    public static void onLivingDeath(LivingDeathEvent event) {
       if (event.getEntity() instanceof TamableFairyEntity fairy && !fairy.level().isClientSide) {
          FairyState state = fairy.getFairyState();
@@ -131,11 +139,6 @@ public final class FairyEvents {
 
          // 法术召唤出来的妖精是临时召唤物，死亡时不掉落她身上的随机卷轴和装备。
          if (fairy.isSummonedFairy()) {
-            try {
-               SummonManager.removeSummon(fairy);
-            } catch (Exception ignored) {
-            }
-
             return;
          }
 
@@ -381,22 +384,9 @@ public final class FairyEvents {
       // 生命联结：和其他同主人、同样带有生命联结buff的女仆妖精平均分摊这次伤害。
       shareLifeLinkDamage(damage, fairy);
 
-      if (!FairySuppressionZone.suppresses(fairy)) {
-         if (damage.getSource().getEntity() instanceof LivingEntity living
-            && living != fairy
-            && FairyHelper.isCombatAlive(living)
-            && !FairyHelper.isAlly(fairy, living)
-            // 创造模式玩家打她不算结仇，免得妖精追着创造模式玩家不放。
-            && !(living instanceof Player attacker && attacker.isCreative())) {
-            if (fairy.isTame()) {
-               if (!fairy.isFairySitting()) {
-                  fairy.setTarget(living);
-               }
-            } else {
-               // 无主的妖精是中立生物：谁打她，她就还手。
-               fairy.setTarget(living);
-            }
-         }
+      if (!fairy.isSinging() && !fairy.isFairySitting() && !FairySuppressionZone.suppresses(fairy)
+         && damage.getSource().getEntity() instanceof LivingEntity attacker) {
+         fairy.respondToAttack(attacker);
       }
    }
 

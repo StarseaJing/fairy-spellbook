@@ -5,9 +5,8 @@ import cn.blockforge.generated.fairyspellbook.config.FairyConfig;
 import cn.blockforge.generated.fairyspellbook.data.FairyState;
 import cn.blockforge.generated.fairyspellbook.entity.SummonedFairyEntity;
 import com.github.tartaricacid.touhoulittlemaid.entity.monster.FairyType;
-import io.redspace.ironsspellbooks.api.registry.SpellRegistry;
-import io.redspace.ironsspellbooks.api.spells.AbstractSpell;
-import io.redspace.ironsspellbooks.api.spells.ISpellContainer;
+import io.redspace.ironsspellbooks.registries.SpellRegistry;
+import io.redspace.ironsspellbooks.spells.AbstractSpell;
 import io.redspace.ironsspellbooks.registries.ItemRegistry;
 import java.util.ArrayList;
 import java.util.List;
@@ -78,7 +77,6 @@ public final class FairyFeastLoadout {
       fairy.initializeFeastHealth(spellLevel);
       fairy.setNoGravity(true);
       fairy.setPersistenceRequired();
-      fairy.setRemainingSummonTicks(FairyFeastSpell.DURATION_TICKS);
       return fairy;
    }
 
@@ -154,7 +152,7 @@ public final class FairyFeastLoadout {
 
    private static ItemStack createScroll(AbstractSpell spell, int level) {
       ItemStack stack = new ItemStack(ItemRegistry.SCROLL.get());
-      ISpellContainer.createScrollContainer(spell, Math.max(1, level), stack);
+      FairyScrolls.set(spell, Math.max(1, level), stack);
       return stack;
    }
 
@@ -188,11 +186,11 @@ public final class FairyFeastLoadout {
          }
 
          AbstractSpell spell = SpellRegistry.getSpell(id);
-         if (spell == null || spell == SpellRegistry.none()) {
+         if (spell == null) {
             continue;
          }
 
-         if (FairyConfig.isBlacklisted(spell.getSpellId())) {
+         if (FairyConfig.isBlacklisted(spell.getSkillId().toString())) {
             continue;
          }
 

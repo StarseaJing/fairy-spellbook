@@ -1,14 +1,15 @@
 package cn.blockforge.generated.fairyspellbook.data;
 
-import io.redspace.ironsspellbooks.api.magic.MagicData;
-import io.redspace.ironsspellbooks.api.registry.SpellRegistry;
-import io.redspace.ironsspellbooks.api.spells.ISpellContainer;
-import io.redspace.ironsspellbooks.api.spells.SpellData;
+import io.redspace.skillcasting.cast.CastContext;
+import io.redspace.ironsspellbooks.registries.SpellRegistry;
+import cn.blockforge.generated.fairyspellbook.spell.FairyScrolls;
+import cn.blockforge.generated.fairyspellbook.spell.FairySpellData;
 import io.redspace.ironsspellbooks.registries.ItemRegistry;
 import java.util.UUID;
 import javax.annotation.Nullable;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.LongArrayTag;
 import net.minecraft.world.item.ItemStack;
@@ -55,7 +56,7 @@ public class FairyState {
    private int lastCombatStyle = 0;
    private int stance = 0;
    private long stanceUntil;
-   private final MagicData magicData = new MagicData(true);
+   private CastContext castContext;
    @Nullable
    private FairyState.ContinuousCastSession continuousCast;
    @Nullable
@@ -63,13 +64,7 @@ public class FairyState {
    @Nullable
    private FairyState.SummonSession summonSession;
    private long lastCombatTick;
-   /**
-    * 仇恨记忆：上一次真正在打的敌人。敌人用隐身术之类的法术清掉妖精的目标后，
-    * 还能凭这份记忆把仇恨找回来继续打。
-    */
-   @Nullable
-   private UUID aggroTargetUuid;
-   private long aggroTargetUntil;
+   private final FairyAggro aggro = new FairyAggro();
    private double lastAppliedPowerMultiplier = Double.NaN;
 
    public FairyState() {
@@ -179,6 +174,7 @@ public class FairyState {
 
    public void setAutoAttackEnabled(boolean autoAttack) {
       this.autoAttack = autoAttack;
+      if (!autoAttack) this.aggro.discardAutomatic();
    }
 
    public boolean isBarrageAttackEnabled() {
@@ -275,8 +271,12 @@ public class FairyState {
       this.stanceUntil = until;
    }
 
-   public MagicData getMagicData() {
-      return this.magicData;
+   public CastContext getCastContext() {
+      return this.castContext;
+   }
+
+   public void setCastContext(@Nullable CastContext context) {
+      this.castContext = context;
    }
 
    @Nullable
@@ -326,24 +326,8 @@ public class FairyState {
       this.lastCombatTick = lastCombatTick;
    }
 
-   /** 记住当前在打的敌人，并刷新仇恨记忆的保留时间。 */
-   public void rememberAggroTarget(@Nullable UUID targetUuid, long until) {
-      this.aggroTargetUuid = targetUuid;
-      this.aggroTargetUntil = targetUuid == null ? 0L : until;
-   }
-
-   @Nullable
-   public UUID getAggroTargetUuid() {
-      return this.aggroTargetUuid;
-   }
-
-   public long getAggroTargetUntil() {
-      return this.aggroTargetUntil;
-   }
-
-   public void clearAggroTarget() {
-      this.aggroTargetUuid = null;
-      this.aggroTargetUntil = 0L;
+   public FairyAggro getAggro() {
+      return this.aggro;
    }
 
    public double getLastAppliedPowerMultiplier() {
@@ -387,10 +371,10 @@ public class FairyState {
       if (this.summonSession != null) {
          CompoundTag summonTag = new CompoundTag();
          summonTag.putInt("Slot", this.summonSession.getSlot());
-         SpellData spellData = this.summonSession.getSpellData();
-         if (spellData != null && spellData.getSpell() != null) {
-            summonTag.putString("Spell", spellData.getSpell().getSpellId());
-            summonTag.putInt("SpellLevel", Math.max(1, spellData.getLevel()));
+         FairySpellData FairySpellData = this.summonSession.getSpellData();
+         if (FairySpellData != null && FairySpellData.getSpell() != null) {
+            summonTag.putString("Spell", FairySpellData.getSpell().getSkillId().toString());
+            summonTag.putInt("SpellLevel", Math.max(1, FairySpellData.getLevel()));
          }
 
          ListTag summons = new ListTag();
@@ -405,10 +389,7 @@ public class FairyState {
       }
 
       tag.putLong("LastCombatTick", this.lastCombatTick);
-      if (this.aggroTargetUuid != null) {
-         tag.putString("AggroTarget", this.aggroTargetUuid.toString());
-         tag.putLong("AggroTargetUntil", this.aggroTargetUntil);
-      }
+      this.aggro.save(tag);
 
       return tag;
    }
@@ -425,13 +406,13 @@ public class FairyState {
          return ItemStack.EMPTY;
       }
       CompoundTag data = legacy.getCompound(0);
-      var spell = SpellRegistry.getSpell(data.getString("id"));
+      var spell = SpellRegistry.getSpell(ResourceLocation.tryParse(data.getString("id")));
       int rank = data.getInt("level");
-      if (spell == SpellRegistry.none() || rank <= 0) {
+      if (spell == null || rank <= 0) {
          return ItemStack.EMPTY;
       }
       ItemStack scroll = new ItemStack(ItemRegistry.SCROLL.get(), Math.max(1, entry.getByte("Count")));
-      ISpellContainer.createScrollContainer(spell, rank, scroll);
+      FairyScrolls.set(spell, rank, scroll);
       return scroll;
    }
 
@@ -479,46 +460,50 @@ public class FairyState {
             }
          }
 
-         SpellData spellData = null;
+         FairySpellData FairySpellData = null;
          String spellId = summonTag.getString("Spell");
          if (!spellId.isEmpty()) {
             net.minecraft.resources.ResourceLocation id = net.minecraft.resources.ResourceLocation.tryParse(spellId);
-            io.redspace.ironsspellbooks.api.spells.AbstractSpell spell = id == null
+            io.redspace.ironsspellbooks.spells.AbstractSpell spell = id == null
                ? null
-               : io.redspace.ironsspellbooks.api.registry.SpellRegistry.getSpell(id);
-            if (spell != null && spell != io.redspace.ironsspellbooks.api.registry.SpellRegistry.none()) {
-               spellData = new SpellData(spell, Math.max(1, summonTag.getInt("SpellLevel")));
+               : io.redspace.ironsspellbooks.registries.SpellRegistry.getSpell(id);
+            if (spell != null) {
+               FairySpellData = new FairySpellData(spell, Math.max(1, summonTag.getInt("SpellLevel")));
             }
          }
 
-         this.summonSession = new FairyState.SummonSession(summonTag.getInt("Slot"), spellData, uuids);
+         this.summonSession = new FairyState.SummonSession(summonTag.getInt("Slot"), FairySpellData, uuids);
       }
 
       this.lastCombatTick = tag.contains("LastCombatTick") ? tag.getLong("LastCombatTick") : 0L;
-      this.aggroTargetUuid = null;
-      this.aggroTargetUntil = 0L;
-      if (tag.contains("AggroTarget", 8)) {
-         try {
-            this.aggroTargetUuid = UUID.fromString(tag.getString("AggroTarget"));
-            this.aggroTargetUntil = tag.getLong("AggroTargetUntil");
-         } catch (IllegalArgumentException ignored) {
-            this.aggroTargetUuid = null;
-            this.aggroTargetUntil = 0L;
-         }
-      }
+      this.aggro.load(tag, this.autoAttack);
    }
 
    public static final class ContinuousCastSession {
+      private int remainingCastTicks;
+
+      public void setRemainingCastTicks(int ticks) {
+         this.remainingCastTicks = ticks;
+      }
+
+      public int getRemainingCastTicks() {
+         return this.remainingCastTicks;
+      }
+
+      public int advanceCastTick() {
+         return --this.remainingCastTicks;
+      }
+
       private final int slot;
-      private final SpellData spellData;
+      private final FairySpellData FairySpellData;
       @Nullable
       private UUID targetUuid;
       private final boolean melee;
       private long targetLostAt;
 
-      public ContinuousCastSession(int slot, SpellData spellData, @Nullable UUID targetUuid, boolean melee) {
+      public ContinuousCastSession(int slot, FairySpellData FairySpellData, @Nullable UUID targetUuid, boolean melee) {
          this.slot = slot;
-         this.spellData = spellData;
+         this.FairySpellData = FairySpellData;
          this.targetUuid = targetUuid;
          this.melee = melee;
          this.targetLostAt = -1L;
@@ -528,8 +513,8 @@ public class FairyState {
          return this.slot;
       }
 
-      public SpellData getSpellData() {
-         return this.spellData;
+      public FairySpellData getSpellData() {
+         return this.FairySpellData;
       }
 
       @Nullable
@@ -556,7 +541,7 @@ public class FairyState {
 
    public static final class MultiCastSession {
       private final int slot;
-      private final SpellData spellData;
+      private final FairySpellData FairySpellData;
       @Nullable
       private UUID targetUuid;
       private final boolean melee;
@@ -567,7 +552,7 @@ public class FairyState {
 
       public MultiCastSession(
          int slot,
-         SpellData spellData,
+         FairySpellData FairySpellData,
          @Nullable UUID targetUuid,
          boolean melee,
          int remainingSegments,
@@ -575,7 +560,7 @@ public class FairyState {
          int segmentIntervalTicks
       ) {
          this.slot = slot;
-         this.spellData = spellData;
+         this.FairySpellData = FairySpellData;
          this.targetUuid = targetUuid;
          this.melee = melee;
          this.segmentIntervalTicks = segmentIntervalTicks;
@@ -588,8 +573,8 @@ public class FairyState {
          return this.slot;
       }
 
-      public SpellData getSpellData() {
-         return this.spellData;
+      public FairySpellData getSpellData() {
+         return this.FairySpellData;
       }
 
       @Nullable
@@ -637,12 +622,12 @@ public class FairyState {
 
    public static final class SummonSession {
       private final int slot;
-      private final SpellData spellData;
+      private final FairySpellData FairySpellData;
       private final java.util.Set<UUID> summons;
 
-      public SummonSession(int slot, SpellData spellData, java.util.Set<UUID> summons) {
+      public SummonSession(int slot, FairySpellData FairySpellData, java.util.Set<UUID> summons) {
          this.slot = slot;
-         this.spellData = spellData;
+         this.FairySpellData = FairySpellData;
          this.summons = summons;
       }
 
@@ -650,8 +635,8 @@ public class FairyState {
          return this.slot;
       }
 
-      public SpellData getSpellData() {
-         return this.spellData;
+      public FairySpellData getSpellData() {
+         return this.FairySpellData;
       }
 
       public java.util.Set<UUID> getSummons() {

@@ -5,15 +5,19 @@ import cn.blockforge.generated.fairyspellbook.data.FairyHelper;
 import cn.blockforge.generated.fairyspellbook.effect.FairyLifeLinkEffect;
 import cn.blockforge.generated.fairyspellbook.entity.TamableFairyEntity;
 import com.github.tartaricacid.touhoulittlemaid.entity.passive.EntityMaid;
-import io.redspace.ironsspellbooks.api.config.DefaultConfig;
-import io.redspace.ironsspellbooks.api.magic.MagicData;
-import io.redspace.ironsspellbooks.api.registry.SchoolRegistry;
-import io.redspace.ironsspellbooks.api.spells.AbstractSpell;
-import io.redspace.ironsspellbooks.api.spells.CastSource;
-import io.redspace.ironsspellbooks.api.spells.CastType;
-import io.redspace.ironsspellbooks.api.spells.SpellRarity;
+import io.redspace.ironsspellbooks.config.spell_config.DefaultConfig;
+import io.redspace.ironsspellbooks.registries.SchoolRegistry;
+import io.redspace.ironsspellbooks.spells.AbstractSpell;
+import io.redspace.skillcasting.cast.CastSource;
+import io.redspace.skillcasting.cast.CastType;
+import io.redspace.ironsspellbooks.spells.SpellRarity;
 import io.redspace.ironsspellbooks.entity.spells.target_area.TargetedAreaEntity;
-import io.redspace.ironsspellbooks.spells.TargetAreaCastData;
+import io.redspace.skillcasting.cast.CastContext;
+import io.redspace.skillcasting.cast.CastEndReason;
+import io.redspace.skillcasting.registry.SkillcastingComponentTypes;
+import io.redspace.skillcasting.component.TargetedEntitiesData;
+import io.redspace.skillcasting.skill.PlayableSound;
+import io.redspace.skillcasting.util.SkillcastingUtils;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -46,11 +50,9 @@ public class FairyLifeLinkSpell extends AbstractSpell {
    public static final int CAST_TIME_TICKS = 40;
    private static final int TARGETING_COLOR = 0x57E389;
 
-   private final ResourceLocation spellId;
    private final DefaultConfig defaultConfig;
 
    public FairyLifeLinkSpell() {
-      this.spellId = ResourceLocation.fromNamespaceAndPath(FairySpellbook.MOD_ID, "life_link");
       this.defaultConfig = new DefaultConfig()
          .setMinRarity(SpellRarity.RARE)
          .setSchoolResource(SchoolRegistry.NATURE_RESOURCE)
@@ -65,11 +67,6 @@ public class FairyLifeLinkSpell extends AbstractSpell {
    }
 
    @Override
-   public ResourceLocation getSpellResource() {
-      return this.spellId;
-   }
-
-   @Override
    public DefaultConfig getDefaultConfig() {
       return this.defaultConfig;
    }
@@ -80,7 +77,8 @@ public class FairyLifeLinkSpell extends AbstractSpell {
    }
 
    @Override
-   public List<MutableComponent> getUniqueInfo(int spellLevel, LivingEntity caster) {
+   public List<MutableComponent> getUniqueInfo(CastContext context) {
+      int spellLevel = context.getSkillLevel();
       return List.of(
          Component.translatable("ui.fairy_spellbook.life_link.duration", FairyLifeLinkEffect.DURATION_TICKS / 20),
          Component.translatable("ui.fairy_spellbook.life_link.radius", RADIUS)
@@ -88,24 +86,26 @@ public class FairyLifeLinkSpell extends AbstractSpell {
    }
 
    @Override
-   public Optional<SoundEvent> getCastStartSound() {
-      return Optional.of(SoundEvents.ENCHANTMENT_TABLE_USE);
+   public Optional<PlayableSound> provideCastStartSound(CastContext context) {
+      return PlayableSound.standard(SoundEvents.ENCHANTMENT_TABLE_USE).toOpt();
    }
 
    @Override
-   public Optional<SoundEvent> getCastFinishSound() {
-      return Optional.of(SoundEvents.AMETHYST_BLOCK_CHIME);
+   public Optional<PlayableSound> provideOnCastSound(CastContext context) {
+      return PlayableSound.standard(SoundEvents.AMETHYST_BLOCK_CHIME).toOpt();
    }
 
    @Override
-   public Vector3f getTargetingColor() {
+   public Vector3f getAccentColor() {
       return new Vector3f(0.34F, 0.89F, 0.54F);
    }
 
    @Override
-   public boolean checkPreCastConditions(Level level, int spellLevel, LivingEntity caster, MagicData magicData) {
+   public boolean checkPreCastConditions(CastContext context) {
+      if (!(context.entityOwner() instanceof LivingEntity caster)) return false;
+      var level = context.level();
       UUID owner = FairyHelper.spellOwnerId(caster);
-      if (owner == null || !super.checkPreCastConditions(level, spellLevel, caster, magicData)) return false;
+      if (owner == null || !super.checkPreCastConditions(context)) return false;
       // 女仆不要在附近没有己方妖精时空放，也不要反复刷新仍在生效的联结。
       return !(caster instanceof EntityMaid) || !(level instanceof ServerLevel serverLevel)
          || !serverLevel.getEntitiesOfClass(TamableFairyEntity.class, caster.getBoundingBox().inflate(RADIUS),
@@ -114,22 +114,21 @@ public class FairyLifeLinkSpell extends AbstractSpell {
 
    /** 和 Fortify 一样：吟唱一开始就在脚下生成作用范围的圆环。 */
    @Override
-   public void onServerPreCast(Level level, int spellLevel, LivingEntity entity, MagicData magicData) {
-      super.onServerPreCast(level, spellLevel, entity, magicData);
-      if (magicData == null) {
-         return;
-      }
-
+   public void onServerCastStart(CastContext context) {
+      super.onServerCastStart(context);
+      if (!(context.entityOwner() instanceof LivingEntity entity)) return;
       TargetedAreaEntity area = TargetedAreaEntity.createTargetAreaEntity(
-         level, entity.position(), (float)RADIUS, TARGETING_COLOR, entity
+         context.level(), entity.position(), (float)RADIUS, TARGETING_COLOR, entity
       );
-      magicData.setAdditionalCastData(new TargetAreaCastData(entity.position(), area));
+      area.setDuration(context.getOrDefault(SkillcastingComponentTypes.CAST_TIME, castTime));
+      SkillcastingUtils.attachToContext(area, context);
    }
 
    @Override
-   public void onCast(Level level, int spellLevel, LivingEntity entity, CastSource castSource, MagicData magicData) {
+   public void onCast(ServerLevel serverLevel, CastContext context) {
+      if (!(context.entityOwner() instanceof LivingEntity entity)) return;
       UUID owner = FairyHelper.spellOwnerId(entity);
-      if (level instanceof ServerLevel serverLevel && owner != null) {
+      if (owner != null) {
          List<TamableFairyEntity> fairies = serverLevel.getEntitiesOfClass(
             TamableFairyEntity.class,
             entity.getBoundingBox().inflate(RADIUS),
@@ -183,7 +182,6 @@ public class FairyLifeLinkSpell extends AbstractSpell {
          }
       }
 
-      super.onCast(level, spellLevel, entity, castSource, magicData);
    }
 
    private static boolean isLinkedTarget(TamableFairyEntity fairy, LivingEntity caster, UUID owner) {

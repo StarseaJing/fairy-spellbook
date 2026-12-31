@@ -8,16 +8,14 @@ import cn.blockforge.generated.fairyspellbook.effect.FrostVulnerabilityEffect;
 import cn.blockforge.generated.fairyspellbook.entity.CirnoEntity;
 import cn.blockforge.generated.fairyspellbook.entity.TamableFairyEntity;
 import com.github.tartaricacid.touhoulittlemaid.entity.passive.EntityMaid;
-import io.redspace.ironsspellbooks.api.config.DefaultConfig;
-import io.redspace.ironsspellbooks.api.magic.MagicData;
-import io.redspace.ironsspellbooks.api.registry.SchoolRegistry;
-import io.redspace.ironsspellbooks.api.spells.AbstractSpell;
-import io.redspace.ironsspellbooks.api.spells.CastSource;
-import io.redspace.ironsspellbooks.api.spells.CastType;
-import io.redspace.ironsspellbooks.api.spells.SpellAnimations;
-import io.redspace.ironsspellbooks.api.spells.SpellRarity;
-import io.redspace.ironsspellbooks.api.util.AnimationHolder;
-import io.redspace.ironsspellbooks.capabilities.magic.TargetEntityCastData;
+import io.redspace.ironsspellbooks.config.spell_config.DefaultConfig;
+import io.redspace.ironsspellbooks.registries.SchoolRegistry;
+import io.redspace.ironsspellbooks.spells.AbstractSpell;
+import io.redspace.skillcasting.cast.CastSource;
+import io.redspace.skillcasting.cast.CastType;
+import io.redspace.ironsspellbooks.spells.SpellAnimations;
+import io.redspace.ironsspellbooks.spells.SpellRarity;
+import io.redspace.skillcasting.animation.AnimationHolder;
 import io.redspace.ironsspellbooks.damage.DamageSources;
 import io.redspace.ironsspellbooks.entity.spells.icicle.IcicleProjectile;
 import io.redspace.ironsspellbooks.network.particles.ShockwaveParticlesPacket;
@@ -27,6 +25,13 @@ import io.redspace.ironsspellbooks.registries.SoundRegistry;
 import net.neoforged.neoforge.network.PacketDistributor;
 import java.util.ArrayList;
 import java.util.HashMap;
+import io.redspace.skillcasting.cast.CastContext;
+import io.redspace.skillcasting.relation.Allyship;
+import io.redspace.skillcasting.util.SkillcastingUtils;
+import io.redspace.skillcasting.cast.CastEndReason;
+import io.redspace.skillcasting.registry.SkillcastingComponentTypes;
+import io.redspace.skillcasting.component.TargetedEntitiesData;
+import io.redspace.skillcasting.skill.PlayableSound;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -83,11 +88,6 @@ public class PerfectFreezeSpell extends AbstractSpell {
    }
 
    @Override
-   public ResourceLocation getSpellResource() {
-      return SPELL_ID;
-   }
-
-   @Override
    public DefaultConfig getDefaultConfig() {
       return this.defaultConfig;
    }
@@ -117,29 +117,30 @@ public class PerfectFreezeSpell extends AbstractSpell {
    }
 
    @Override
-   public AnimationHolder getCastStartAnimation() {
+   public AnimationHolder provideCastStartAnimation(CastContext context) {
       return SpellAnimations.CHARGE_ANIMATION;
    }
 
    @Override
-   public AnimationHolder getCastFinishAnimation() {
+   public AnimationHolder provideCastFinishAnimation(CastContext context) {
       return SpellAnimations.ANIMATION_LONG_CAST_FINISH;
    }
 
    @Override
-   public Optional<SoundEvent> getCastStartSound() {
-      return Optional.of(SoundRegistry.ICE_BLOCK_CAST.get());
+   public Optional<PlayableSound> provideCastStartSound(CastContext context) {
+      return PlayableSound.standard(SoundRegistry.ICE_BLOCK_CAST.get()).toOpt();
    }
 
    @Override
-   public Optional<SoundEvent> getCastFinishSound() {
-      return Optional.of(SoundRegistry.ICE_BLOCK_IMPACT.get());
+   public Optional<PlayableSound> provideOnCastSound(CastContext context) {
+      return Optional.empty(); // Each of the three waves plays its own impact sound.
    }
 
    @Override
-   public List<MutableComponent> getUniqueInfo(int spellLevel, LivingEntity caster) {
+   public List<MutableComponent> getUniqueInfo(CastContext context) {
+      int spellLevel = context.getSkillLevel();
       return List.of(
-         Component.translatable("ui.fairy_spellbook.perfect_freeze.damage", this.getSpellPower(spellLevel, caster)),
+         Component.translatable("ui.fairy_spellbook.perfect_freeze.damage", this.getSpellPower(context)),
          Component.translatable("ui.fairy_spellbook.perfect_freeze.radius", RADIUS),
          Component.translatable("ui.fairy_spellbook.perfect_freeze.resistance", FrostVulnerabilityEffect.reductionPercent(spellLevel - 1), VULNERABILITY_TICKS / 20)
       );
@@ -151,51 +152,45 @@ public class PerfectFreezeSpell extends AbstractSpell {
    }
 
    @Override
-   public boolean shouldAIStopCasting(int spellLevel, Mob caster, LivingEntity target) {
+   public boolean shouldAIStopCasting(CastContext context, Mob caster, LivingEntity target) {
       if (caster instanceof EntityMaid) {
          return !FairyHelper.isCombatAlive(target) || caster.distanceToSqr(target) > RADIUS * RADIUS || !canAffect(caster, target);
       }
-      return super.shouldAIStopCasting(spellLevel, caster, target);
+      return super.shouldAIStopCasting(context, caster, target);
    }
 
    @Override
-   public boolean checkPreCastConditions(Level level, int spellLevel, LivingEntity caster, MagicData magicData) {
-      return this.meetsCirnoConditions(level, caster, magicData) && super.checkPreCastConditions(level, spellLevel, caster, magicData);
+   public boolean checkPreCastConditions(CastContext context) {
+      return context.entityOwner() instanceof LivingEntity caster && meetsCirnoConditions(context, caster);
    }
 
    @Override
-   public void onServerPreCast(Level level, int spellLevel, LivingEntity caster, MagicData magicData) {
-      super.onServerPreCast(level, spellLevel, caster, magicData);
-      if (caster instanceof CirnoEntity cirno) {
-         cirno.playPerfectFreezeVoice();
-      }
+   public void onServerCastStart(CastContext context) {
+      super.onServerCastStart(context);
+      if (context.entityOwner() instanceof CirnoEntity cirno) cirno.playPerfectFreezeVoice();
    }
 
-   private boolean meetsCirnoConditions(Level level, LivingEntity caster, MagicData magicData) {
-      if (caster instanceof CirnoEntity cirno && level instanceof ServerLevel serverLevel) {
-         LivingEntity target = magicData.getAdditionalCastData() instanceof TargetEntityCastData targetData ? targetData.getTarget(serverLevel) : null;
-         return this.canCirnoCast(cirno, target);
-      }
-      return true;
+   private boolean meetsCirnoConditions(CastContext context, LivingEntity caster) {
+      return !(caster instanceof CirnoEntity cirno) || context.level() instanceof ServerLevel level
+         && this.canCirnoCast(cirno, SkillcastingUtils.getTargetedLivingEntity(level, context));
    }
 
    @Override
-   public void onCast(Level level, int spellLevel, LivingEntity caster, CastSource castSource, MagicData magicData) {
-      if (!(level instanceof ServerLevel serverLevel) || !this.meetsCirnoConditions(level, caster, magicData)) {
-         return;
-      }
+   public void onCast(ServerLevel serverLevel, CastContext context) {
+      if (!(context.entityOwner() instanceof LivingEntity caster) || !meetsCirnoConditions(context, caster)) return;
+      int spellLevel = context.getSkillLevel();
       Vec3 center = caster.position();
       long now = serverLevel.getGameTime();
       FreezeRelease release = new FreezeRelease(caster, center.add(0.0, 0.165, 0.0), now,
-         new BlastwaveParticleOptions(this.getTargetingColor(), RADIUS));
+         new BlastwaveParticleOptions(this.getAccentColor(), RADIUS));
       release.tick(serverLevel, now);
       ACTIVE_RELEASES.computeIfAbsent(serverLevel, key -> new ArrayList<>()).add(release);
 
-      float damage = this.getSpellPower(spellLevel, caster);
+      float damage = this.getSpellPower(context);
       int amplifier = Mth.clamp(spellLevel, 1, MAX_LEVEL) - 1;
-      for (LivingEntity target : level.getEntitiesOfClass(LivingEntity.class, caster.getBoundingBox().inflate(RADIUS),
+      for (LivingEntity target : serverLevel.getEntitiesOfClass(LivingEntity.class, caster.getBoundingBox().inflate(RADIUS),
          candidate -> candidate.distanceToSqr(center) <= RADIUS * RADIUS && FairyHelper.isCombatAlive(candidate) && canAffect(caster, candidate))) {
-         if (DamageSources.applyDamage(target, damage, this.getDamageSource(caster).indirect()) && FairyHelper.isCombatAlive(target)) {
+         if (DamageSources.applyDamage(target, damage, this.getDamageSource(context, true)) && FairyHelper.isCombatAlive(target)) {
             target.addEffect(new MobEffectInstance(FairySpellbook.FROST_VULNERABILITY_EFFECT, VULNERABILITY_TICKS, amplifier), caster);
             FairyIceTomb.freeze(serverLevel, target, true);
          }
@@ -239,7 +234,7 @@ public class PerfectFreezeSpell extends AbstractSpell {
    }
 
    private static boolean canAffect(LivingEntity caster, LivingEntity target) {
-      return target != caster && FairyHelper.isAttackableTarget(target) && !DamageSources.isFriendlyFireBetween(caster, target)
+      return target != caster && FairyHelper.isAttackableTarget(target) && !Allyship.isFriendlyFireBetween(caster, target)
          && !FairyAlliance.areFriendly(caster, target)
          && (!(caster instanceof TamableFairyEntity fairy) || !FairyHelper.isAlly(fairy, target));
    }
@@ -254,7 +249,7 @@ public class PerfectFreezeSpell extends AbstractSpell {
       icicle.setPos(origin);
       icicle.setNoGravity(true);
       icicle.setDamage(ICICLE_DAMAGE);
-      icicle.shoot(direction);
+      icicle.shoot(direction.x, direction.y, direction.z, 1.4F, 0.0F);
       level.addFreshEntity(icicle);
    }
 

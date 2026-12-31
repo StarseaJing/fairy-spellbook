@@ -6,7 +6,7 @@ import cn.blockforge.generated.fairyspellbook.data.FairyHelper;
 import cn.blockforge.generated.fairyspellbook.data.FairyState;
 import cn.blockforge.generated.fairyspellbook.entity.TamableFairyEntity;
 import cn.blockforge.generated.fairyspellbook.item.FairyBoxItem;
-import io.redspace.ironsspellbooks.api.item.IScroll;
+import io.redspace.ironsspellbooks.item.Scroll;
 import java.util.List;
 import javax.annotation.Nullable;
 import net.minecraft.nbt.CompoundTag;
@@ -475,7 +475,7 @@ public class FairySpellMenu extends AbstractContainerMenu {
             if (!this.moveItemStackTo(stack, 10, this.slots.size(), true)) {
                return ItemStack.EMPTY;
             }
-         } else if (stack.getItem() instanceof IScroll) {
+         } else if (stack.getItem() instanceof Scroll) {
             if (!this.moveItemStackTo(stack, 0, 6, false)) {
                return ItemStack.EMPTY;
             }
@@ -540,7 +540,7 @@ public class FairySpellMenu extends AbstractContainerMenu {
       }
 
       public boolean mayPlace(ItemStack stack) {
-         return stack.getItem() instanceof IScroll;
+         return stack.getItem() instanceof Scroll;
       }
 
       public int getMaxStackSize() {

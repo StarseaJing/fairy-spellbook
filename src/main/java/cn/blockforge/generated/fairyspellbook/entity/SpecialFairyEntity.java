@@ -2,8 +2,8 @@ package cn.blockforge.generated.fairyspellbook.entity;
 
 import cn.blockforge.generated.fairyspellbook.data.FairyHelper;
 import cn.blockforge.generated.fairyspellbook.data.FairyState;
-import io.redspace.ironsspellbooks.api.registry.SpellRegistry;
-import io.redspace.ironsspellbooks.api.spells.ISpellContainer;
+import io.redspace.ironsspellbooks.registries.SpellRegistry;
+import cn.blockforge.generated.fairyspellbook.spell.FairyScrolls;
 import io.redspace.ironsspellbooks.registries.ItemRegistry;
 import java.util.List;
 import net.minecraft.network.chat.Component;
@@ -119,10 +119,10 @@ public abstract class SpecialFairyEntity extends TamableFairyEntity {
       for (String id : spellIds) {
          var spell = SpellRegistry.getSpell(ResourceLocation.tryParse(id));
          ItemStack scroll = ItemStack.EMPTY;
-         if (spell != null && spell != SpellRegistry.none()) {
+         if (spell != null) {
             scroll = new ItemStack(ItemRegistry.SCROLL.get());
             int level = this.fixedSpellLevel(id, Math.max(1, spell.getMaxLevel()));
-            ISpellContainer.createScrollContainer(spell, level, scroll);
+            FairyScrolls.set(spell, level, scroll);
          }
          state.setSlotMode(slot, mode);
          state.setSpell(slot++, scroll);

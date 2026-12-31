@@ -6,20 +6,22 @@ import cn.blockforge.generated.fairyspellbook.data.FairyState;
 import cn.blockforge.generated.fairyspellbook.entity.CirnoEntity;
 import cn.blockforge.generated.fairyspellbook.entity.SummonedCirnoEntity;
 import com.github.tartaricacid.touhoulittlemaid.entity.passive.EntityMaid;
-import io.redspace.ironsspellbooks.api.config.DefaultConfig;
-import io.redspace.ironsspellbooks.api.magic.MagicData;
-import io.redspace.ironsspellbooks.api.registry.SchoolRegistry;
-import io.redspace.ironsspellbooks.api.spells.AbstractSpell;
-import io.redspace.ironsspellbooks.api.spells.CastSource;
-import io.redspace.ironsspellbooks.api.spells.CastType;
-import io.redspace.ironsspellbooks.api.spells.ICastDataSerializable;
-import io.redspace.ironsspellbooks.api.spells.SpellRarity;
-import io.redspace.ironsspellbooks.capabilities.magic.PlayerRecasts;
-import io.redspace.ironsspellbooks.capabilities.magic.RecastInstance;
-import io.redspace.ironsspellbooks.capabilities.magic.RecastResult;
-import io.redspace.ironsspellbooks.capabilities.magic.SummonManager;
-import io.redspace.ironsspellbooks.capabilities.magic.SummonedEntitiesCastData;
+import io.redspace.ironsspellbooks.config.spell_config.DefaultConfig;
+import io.redspace.ironsspellbooks.registries.SchoolRegistry;
+import io.redspace.ironsspellbooks.spells.AbstractSpell;
+import io.redspace.skillcasting.cast.CastSource;
+import io.redspace.skillcasting.cast.CastType;
+import io.redspace.ironsspellbooks.spells.SpellRarity;
+import io.redspace.skillcasting.recast.RecastResult;
+import io.redspace.skillcasting.recast.RecastConfig;
+import io.redspace.skillcasting.summon.SummonManager;
+import io.redspace.skillcasting.summon.SummonedEntitiesCastData;
 import io.redspace.ironsspellbooks.registries.SoundRegistry;
+import io.redspace.skillcasting.cast.CastContext;
+import io.redspace.skillcasting.cast.CastEndReason;
+import io.redspace.skillcasting.registry.SkillcastingComponentTypes;
+import io.redspace.skillcasting.component.TargetedEntitiesData;
+import io.redspace.skillcasting.skill.PlayableSound;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -59,11 +61,6 @@ public class IceFairySpell extends AbstractSpell {
    }
 
    @Override
-   public ResourceLocation getSpellResource() {
-      return SPELL_ID;
-   }
-
-   @Override
    public DefaultConfig getDefaultConfig() {
       return this.defaultConfig;
    }
@@ -94,27 +91,23 @@ public class IceFairySpell extends AbstractSpell {
    }
 
    @Override
-   public Optional<SoundEvent> getCastStartSound() {
-      return Optional.of(SoundRegistry.ICE_BLOCK_CAST.get());
+   public Optional<PlayableSound> provideCastStartSound(CastContext context) {
+      return PlayableSound.standard(SoundRegistry.ICE_BLOCK_CAST.get()).toOpt();
    }
 
    @Override
-   public Optional<SoundEvent> getCastFinishSound() {
-      return Optional.of(SoundEvents.EVOKER_CAST_SPELL);
+   public Optional<PlayableSound> provideOnCastSound(CastContext context) {
+      return PlayableSound.standard(SoundEvents.EVOKER_CAST_SPELL).toOpt();
    }
 
    @Override
-   public int getRecastCount(int spellLevel, LivingEntity caster) {
-      return 2;
+   public Optional<RecastConfig> provideRecastConfig(CastContext context) {
+      return Optional.of(new RecastConfig(2, DURATION_TICKS));
    }
 
    @Override
-   public ICastDataSerializable getEmptyCastData() {
-      return new SummonedEntitiesCastData();
-   }
-
-   @Override
-   public List<MutableComponent> getUniqueInfo(int spellLevel, LivingEntity caster) {
+   public List<MutableComponent> getUniqueInfo(CastContext context) {
+      int spellLevel = context.getSkillLevel();
       return List.of(
          Component.translatable("ui.fairy_spellbook.ice_fairy.health", CirnoEntity.getSummonMaxHealth(spellLevel)),
          Component.translatable("ui.fairy_spellbook.ice_fairy.duration", DURATION_TICKS / 20)
@@ -122,46 +115,26 @@ public class IceFairySpell extends AbstractSpell {
    }
 
    @Override
-   public boolean checkPreCastConditions(Level level, int spellLevel, LivingEntity caster, MagicData magicData) {
-      if (caster instanceof EntityMaid) {
-         return FairyHelper.spellOwnerId(caster) != null && (!(level instanceof ServerLevel) || findSummonPosition(level, caster) != null)
-            && super.checkPreCastConditions(level, spellLevel, caster, magicData);
-      }
-      if (!(caster instanceof Player player)) {
+   public boolean checkPreCastConditions(CastContext context) {
+      if (!(context.entityOwner() instanceof LivingEntity caster)
+         || !(caster instanceof Player || caster instanceof EntityMaid) || FairyHelper.spellOwnerId(caster) == null) return false;
+      var recast = context.getSkillcastingData().recasts().get(this);
+      if (recast != null) {
+         if (recast.ticksRemaining() > context.getOrDefault(SkillcastingComponentTypes.CAST_TIME, castTime)) return true;
+         if (caster instanceof Player player) player.displayClientMessage(Component.translatable("ui.fairy_spellbook.ice_fairy.expiring"), true);
          return false;
       }
-      if (level instanceof ServerLevel) {
-         PlayerRecasts recasts = magicData.getPlayerRecasts();
-         if (recasts == null) {
-            return false;
-         }
-         RecastInstance recast = recasts.getRecastInstance(this.getSpellId());
-         if (recasts.isRecastActive(recast)) {
-            if (recast.getTicksRemaining() <= this.getEffectiveCastTime(spellLevel, player)) {
-               player.displayClientMessage(Component.translatable("ui.fairy_spellbook.ice_fairy.expiring"), true);
-               return false;
-            }
-         } else if (findSummonPosition(level, player) == null) {
-            sendNoSpaceMessage(player);
-            return false;
-         }
-      }
-      return super.checkPreCastConditions(level, spellLevel, caster, magicData);
+      if (findSummonPosition(context.level(), caster) != null) return true;
+      if (caster instanceof Player player) sendNoSpaceMessage(player);
+      return false;
    }
 
    @Override
-   public void onCast(Level level, int spellLevel, LivingEntity caster, CastSource castSource, MagicData magicData) {
-      if (level instanceof ServerLevel serverLevel && (caster instanceof ServerPlayer || caster instanceof EntityMaid)) {
-         UUID ownerId = FairyHelper.spellOwnerId(caster);
-         PlayerRecasts recasts = magicData.getPlayerRecasts();
-         if (ownerId != null && recasts != null && !recasts.hasRecastForSpell(this)) {
-            this.summonCirno(serverLevel, spellLevel, caster, ownerId, castSource, magicData, recasts);
-         }
-      }
-      super.onCast(level, spellLevel, caster, castSource, magicData);
-   }
-
-   private void summonCirno(ServerLevel level, int spellLevel, LivingEntity caster, UUID ownerId, CastSource castSource, MagicData magicData, PlayerRecasts recasts) {
+   public void onCast(ServerLevel level, CastContext context) {
+      if (!(context.entityOwner() instanceof LivingEntity caster) || context.getSkillcastingData().recasts().hasRecast(this)) return;
+      UUID ownerId = FairyHelper.spellOwnerId(caster);
+      if (ownerId == null) return;
+      int spellLevel = context.getSkillLevel();
       Vec3 position = findSummonPosition(level, caster);
       if (position == null) {
          if (caster instanceof Player player) sendNoSpaceMessage(player);
@@ -178,36 +151,19 @@ public class IceFairySpell extends AbstractSpell {
       cirno.setOwnerUUID(ownerId);
       cirno.setBehaviour(FairyState.BEHAVIOUR_FOLLOW);
       cirno.getFairyState().setAutoAttackEnabled(true);
-      cirno.setRemainingSummonTicks(DURATION_TICKS);
       cirno.setNoGravity(true);
       cirno.setSummonSpellLevel(spellLevel);
       cirno.setPersistenceRequired();
-      if (!level.addFreshEntity(cirno)) {
-         return;
-      }
+      if (SummonManager.summon(context, cirno, DURATION_TICKS) == null) return;
       cirno.playSummonVoice();
-
-      SummonedEntitiesCastData castData = new SummonedEntitiesCastData();
-      SummonManager.initSummon(caster, cirno, DURATION_TICKS, castData);
-      RecastInstance recast = new RecastInstance(this.getSpellId(), spellLevel, this.getRecastCount(spellLevel, caster), DURATION_TICKS, castSource, castData);
-      recasts.addRecast(recast, magicData);
       level.sendParticles(ParticleTypes.POOF, position.x, position.y + 0.8, position.z, 10, 0.25, 0.35, 0.25, 0.02);
    }
 
    @Override
-   public void onRecastFinished(ServerPlayer player, RecastInstance recast, RecastResult result, ICastDataSerializable castData) {
-      if (castData instanceof SummonedEntitiesCastData summons) {
-         summons.getSummons().removeIf(uuid -> {
-            var entity = player.serverLevel().getEntity(uuid);
-            return entity != null && !(entity instanceof SummonedCirnoEntity);
-         });
-      }
-      boolean hadSummons = castData instanceof SummonedEntitiesCastData data && !data.getSummons().isEmpty();
-      if (SummonManager.recastFinishedHelper(player, recast, result, castData) || result == RecastResult.TIMEOUT) {
-         if (hadSummons && result == RecastResult.USED_ALL_RECASTS) {
-            player.displayClientMessage(Component.translatable("message.fairy_spellbook.ice_fairy_recalled").withStyle(ChatFormatting.LIGHT_PURPLE), true);
-         }
-         super.onRecastFinished(player, recast, result, castData);
+   public void onRecastFinished(CastContext context, RecastResult result) {
+      SummonManager.dismissRecastSummons(context, result);
+      if (result == RecastResult.USED_ALL_RECASTS && context.entityOwner() instanceof ServerPlayer player) {
+         player.displayClientMessage(Component.translatable("message.fairy_spellbook.ice_fairy_recalled").withStyle(ChatFormatting.LIGHT_PURPLE), true);
       }
    }
 

@@ -5,18 +5,21 @@ import cn.blockforge.generated.fairyspellbook.data.FairyAlliance;
 import cn.blockforge.generated.fairyspellbook.data.FairyHelper;
 import cn.blockforge.generated.fairyspellbook.effect.FairyBlessingEffect;
 import cn.blockforge.generated.fairyspellbook.entity.TamableFairyEntity;
-import io.redspace.ironsspellbooks.api.config.DefaultConfig;
-import io.redspace.ironsspellbooks.api.config.SpellConfigManager;
-import io.redspace.ironsspellbooks.api.config.SpellConfigParameter;
-import io.redspace.ironsspellbooks.api.magic.MagicData;
-import io.redspace.ironsspellbooks.api.registry.SchoolRegistry;
-import io.redspace.ironsspellbooks.api.spells.AbstractSpell;
-import io.redspace.ironsspellbooks.api.spells.CastSource;
-import io.redspace.ironsspellbooks.api.spells.CastType;
-import io.redspace.ironsspellbooks.api.spells.ICastData;
-import io.redspace.ironsspellbooks.api.spells.SpellRarity;
-import io.redspace.ironsspellbooks.api.util.Utils;
-import io.redspace.ironsspellbooks.capabilities.magic.TargetEntityCastData;
+import io.redspace.ironsspellbooks.config.spell_config.DefaultConfig;
+import io.redspace.ironsspellbooks.config.spell_config.SpellConfigManager;
+import io.redspace.ironsspellbooks.config.spell_config.SpellConfigParameter;
+import io.redspace.ironsspellbooks.registries.SchoolRegistry;
+import io.redspace.ironsspellbooks.spells.AbstractSpell;
+import io.redspace.ironsspellbooks.spells.SpellcastingComponentTypes;
+import io.redspace.skillcasting.cast.CastSource;
+import io.redspace.skillcasting.cast.CastType;
+import io.redspace.ironsspellbooks.spells.SpellRarity;
+import io.redspace.skillcasting.util.SkillcastingUtils;
+import io.redspace.skillcasting.cast.CastContext;
+import io.redspace.skillcasting.cast.CastEndReason;
+import io.redspace.skillcasting.registry.SkillcastingComponentTypes;
+import io.redspace.skillcasting.component.TargetedEntitiesData;
+import io.redspace.skillcasting.skill.PlayableSound;
 import java.util.List;
 import java.util.Optional;
 import net.minecraft.ChatFormatting;
@@ -46,11 +49,9 @@ public class FairyBlessingSpell extends AbstractSpell {
    public static final int CAST_TIME_TICKS = 20;
    public static final int MIN_LEVEL = 1;
 
-   private final ResourceLocation spellId;
    private final DefaultConfig defaultConfig;
 
    public FairyBlessingSpell() {
-      this.spellId = ResourceLocation.fromNamespaceAndPath(FairySpellbook.MOD_ID, "fairy_blessing");
       this.defaultConfig = new DefaultConfig()
          .setMinRarity(SpellRarity.UNCOMMON)
          .setSchoolResource(SchoolRegistry.NATURE_RESOURCE)
@@ -65,11 +66,6 @@ public class FairyBlessingSpell extends AbstractSpell {
    }
 
    @Override
-   public ResourceLocation getSpellResource() {
-      return this.spellId;
-   }
-
-   @Override
    public DefaultConfig getDefaultConfig() {
       return this.defaultConfig;
    }
@@ -80,16 +76,11 @@ public class FairyBlessingSpell extends AbstractSpell {
    }
 
    @Override
-   public int getManaCost(int level) {
-      int base = manaForLevel(level);
-      try {
-         double multiplier = SpellConfigManager.getSpellConfigValue(this, SpellConfigParameter.MANA_MULTIPLIER);
-         return (int)(base * multiplier);
-      } catch (Exception ignored) {
-         return base;
-      }
+   public void buildContextComponents(CastContext context) {
+      super.buildContextComponents(context);
+      double multiplier = SpellConfigManager.getSpellConfigValue(this, SpellConfigParameter.MANA_MULTIPLIER);
+      context.set(SpellcastingComponentTypes.MANA_COST, (int)(manaForLevel(context.getSkillLevel()) * multiplier));
    }
-
    /** 1~5 级的法力消耗：50/60/70/80/90。 */
    public static int manaForLevel(int level) {
       int clamped = Math.max(MIN_LEVEL, Math.min(MAX_LEVEL, level));
@@ -97,7 +88,8 @@ public class FairyBlessingSpell extends AbstractSpell {
    }
 
    @Override
-   public List<MutableComponent> getUniqueInfo(int spellLevel, LivingEntity caster) {
+   public List<MutableComponent> getUniqueInfo(CastContext context) {
+      int spellLevel = context.getSkillLevel();
       int deflect = (int)Math.round(FairyBlessingEffect.deflectChance(spellLevel - 1) * 100.0);
       return List.of(
          Component.translatable("ui.fairy_spellbook.fairy_blessing.duration", FairyBlessingEffect.DURATION_TICKS / 20),
@@ -106,36 +98,27 @@ public class FairyBlessingSpell extends AbstractSpell {
    }
 
    @Override
-   public Optional<SoundEvent> getCastStartSound() {
-      return Optional.of(SoundEvents.ENCHANTMENT_TABLE_USE);
+   public Optional<PlayableSound> provideCastStartSound(CastContext context) {
+      return PlayableSound.standard(SoundEvents.ENCHANTMENT_TABLE_USE).toOpt();
    }
 
    @Override
-   public Optional<SoundEvent> getCastFinishSound() {
-      return Optional.of(SoundEvents.AMETHYST_BLOCK_CHIME);
+   public Optional<PlayableSound> provideOnCastSound(CastContext context) {
+      return PlayableSound.standard(SoundEvents.AMETHYST_BLOCK_CHIME).toOpt();
    }
 
    @Override
-   public Vector3f getTargetingColor() {
+   public Vector3f getAccentColor() {
       return new Vector3f(0.42F, 0.9F, 0.42F);
    }
 
    @Override
-   public boolean checkPreCastConditions(Level level, int spellLevel, LivingEntity caster, MagicData magicData) {
-      // 女仆妖精施法时，目标已经由妖精施法逻辑放进附加施法数据里了，
-      // 直接用它判断，不再依赖视线射线，避免主人稍微偏一点就施法失败。
-      if (!(caster instanceof Player) && magicData != null && level instanceof ServerLevel serverLevel) {
-         ICastData castData = magicData.getAdditionalCastData();
-         if (castData instanceof TargetEntityCastData targetData) {
-            LivingEntity target = targetData.getTarget(serverLevel);
-            if (isFriendlyTarget(caster, target)) {
-               return true;
-            }
-         }
-      }
-
-      // 玩家使用时对视线指向的己方目标施放：自己、同队玩家、自己的女仆/妖精/宠物。
-      return Utils.preCastTargetHelper(level, caster, magicData, this, 64, 0.35F, true, target -> isFriendlyTarget(caster, target));
+   public boolean checkPreCastConditions(CastContext context) {
+      if (!(context.entityOwner() instanceof LivingEntity caster) || !(context.level() instanceof ServerLevel level)) return false;
+      LivingEntity preset = SkillcastingUtils.getTargetedLivingEntity(level, context);
+      if (isFriendlyTarget(caster, preset)) return true;
+      return !(caster instanceof TamableFairyEntity)
+         && SkillcastingUtils.preCastTargetHelper(context, 64, 0.35F, true, target -> isFriendlyTarget(caster, target));
    }
 
    private static boolean isFriendlyTarget(LivingEntity caster, LivingEntity target) {
@@ -165,10 +148,10 @@ public class FairyBlessingSpell extends AbstractSpell {
    }
 
    @Override
-   public void onCast(Level level, int spellLevel, LivingEntity entity, CastSource castSource, MagicData magicData) {
-      ICastData castData = magicData.getAdditionalCastData();
-      if (castData instanceof TargetEntityCastData targetData && level instanceof ServerLevel serverLevel) {
-         LivingEntity target = targetData.getTarget(serverLevel);
+   public void onCast(ServerLevel serverLevel, CastContext context) {
+      int spellLevel = context.getSkillLevel();
+      if (context.entityOwner() instanceof LivingEntity entity) {
+         LivingEntity target = SkillcastingUtils.getTargetedLivingEntity(serverLevel, context);
          if (isFriendlyTarget(entity, target)) {
             int amplifier = Math.max(0, Math.min(MAX_LEVEL - 1, spellLevel - 1));
             boolean applied = target.addEffect(
@@ -206,7 +189,7 @@ public class FairyBlessingSpell extends AbstractSpell {
             );
             if (applied && target instanceof Player recipient && target != entity) {
                recipient.displayClientMessage(
-                  Component.translatable("ui.irons_spellbooks.spell_target_success_self", this.getDisplayName(recipient))
+                  Component.translatable("message.fairy_spellbook.blessed_by", entity.getDisplayName())
                      .withStyle(ChatFormatting.GREEN), true
                );
             }
@@ -218,6 +201,5 @@ public class FairyBlessingSpell extends AbstractSpell {
          }
       }
 
-      super.onCast(level, spellLevel, entity, castSource, magicData);
    }
 }

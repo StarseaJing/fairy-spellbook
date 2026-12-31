@@ -1,9 +1,9 @@
 package cn.blockforge.generated.fairyspellbook.mixin;
 
 import cn.blockforge.generated.fairyspellbook.effect.FairyIceTomb;
-import io.redspace.ironsspellbooks.api.magic.MagicData;
+import io.redspace.ironsspellbooks.data.MagicData;
 import io.redspace.ironsspellbooks.entity.spells.ice_tomb.IceTombEntity;
-import io.redspace.ironsspellbooks.damage.DamageSources;
+import io.redspace.skillcasting.relation.Allyship;
 import net.minecraft.tags.DamageTypeTags;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.Entity;
@@ -30,7 +30,7 @@ abstract class FairyIceTombMixin {
          && !source.is(DamageTypeTags.IS_EXPLOSION)
          && tomb.getFirstPassenger() instanceof LivingEntity passenger
          && !tomb.isPassengerOfSameVehicle(source.getDirectEntity())
-         && !DamageSources.isFriendlyFireBetween(source.getEntity(), passenger)
+         && !Allyship.isFriendlyFireBetween(source.getEntity(), passenger)
          && passenger.hurt(source, amount);
       callback.setReturnValue(hitPassenger);
    }

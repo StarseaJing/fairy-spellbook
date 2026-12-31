@@ -2,7 +2,7 @@
 package cn.blockforge.generated.fairyspellbook.data;
 
 import com.github.tartaricacid.touhoulittlemaid.entity.passive.EntityMaid;
-import io.redspace.ironsspellbooks.entity.mobs.IMagicSummon;
+import io.redspace.skillcasting.summon.ISummon;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
@@ -165,7 +165,7 @@ public final class FairyAlliance {
             }
             return new DirectOwner(owner, ownerId);
         }
-        if (entity instanceof IMagicSummon summon) {
+        if (entity instanceof ISummon summon) {
             Entity owner = summon.getSummoner();
             if (owner != null) {
                 return new DirectOwner(owner, owner.getUUID());
@@ -424,7 +424,7 @@ public final class FairyAlliance {
                 || Player.class.isAssignableFrom(clazz)) {
             return true;
         }
-        if (IMagicSummon.class.isAssignableFrom(clazz)
+        if (ISummon.class.isAssignableFrom(clazz)
                 || isTypeAssignableTo(clazz, GOETY_OWNED)
                 || isTypeAssignableTo(clazz, ARS_SUMMON)
                 || isTypeAssignableTo(clazz, SLASHBLADE_SHOOTABLE)) {

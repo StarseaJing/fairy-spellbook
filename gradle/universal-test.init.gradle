@@ -1,0 +1,48 @@
+import groovy.json.JsonOutput
+import groovy.json.JsonSlurper
+
+// Run with -PtestedUniversalJar=<jar> and -PuniversalTestSources=<directory> against either source worktree.
+gradle.projectsEvaluated {
+    def project = gradle.rootProject
+    def binary = project.file(project.providers.gradleProperty('testedUniversalJar').get()).canonicalFile
+    def tests = project.file(project.providers.gradleProperty('universalTestSources').get())
+    def testmod = project.sourceSets.testmod
+    testmod.java.setSrcDirs([tests])
+
+    // Launch Stagewright with the actual binary and the test classes in the same mod module.
+    project.tasks.named('stagewrightTestNeoforge') {
+        inputs.file(binary)
+
+        doFirst {
+            def specs = project.layout.buildDirectory.dir('stagewright/launches/neoforge').get().asFile
+            def mainPaths = project.sourceSets.main.output.files.collect { it.absolutePath.replace('\\', '/') } as Set
+            def jarPath = binary.absolutePath.replace('\\', '/')
+            def normalize = { String value -> value.replace('\\', '/').replaceAll('/+$', '') }
+
+            specs.eachFileMatch(~/.*\.json/) { file ->
+                def spec = new JsonSlurper().parse(file, 'UTF-8')
+                [spec.primary, spec.companion].findAll().each { launch ->
+                    launch.jvmArgs = launch.jvmArgs.collect { String arg ->
+                        if (!arg.startsWith('-Dfml.modFolders=')) return arg
+                        def folders = arg.substring('-Dfml.modFolders='.length()).split(File.pathSeparator).findAll { String folder ->
+                            def parts = folder.split('%%', 2)
+                            parts.size() == 2 && !mainPaths.contains(normalize(parts[1])) && normalize(parts[1]) != jarPath
+                        }
+                        def group = folders[0].split('%%', 2)[0]
+                        "-Dfml.modFolders=" + (folders + ["${group}%%${binary.absolutePath}".toString()]).join(File.pathSeparator)
+                    }
+                }
+                file.setText(JsonOutput.prettyPrint(JsonOutput.toJson(spec)), 'UTF-8')
+            }
+            new File(specs, 'classpath').eachFileMatch(~/.*\.args/) { file ->
+                def content = file.getText('UTF-8')
+                def match = content =~ /-cp "([^"]+)"/
+                if (!match.find()) throw new GradleException("No classpath found in ${file}")
+                def paths = match.group(1).split(File.pathSeparator).findAll { String path ->
+                    !mainPaths.contains(normalize(path)) && normalize(path) != jarPath
+                }
+                file.setText(content.replace(match.group(), '-cp "' + (paths + [jarPath]).join(File.pathSeparator) + '"'), 'UTF-8')
+            }
+        }
+    }
+}

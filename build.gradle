@@ -15,6 +15,7 @@ repositories {
     maven { url = 'https://nexus.gardel.top/repository/maven-releases'; content { includeGroupByRegex 'net\\.magicterra(\\..*)?' } }
     maven { url = 'https://api.modrinth.com/maven'; content { includeGroup 'maven.modrinth' } }
     maven { url = 'https://maven.aliyun.com/repository/central' }
+    maven { url = 'https://code.redspace.io/releases'; content { includeGroup 'io.redspace' } }
     mavenCentral()
 }
 
@@ -48,8 +49,9 @@ dependencies {
         implementation fileTree(localMods) { include '*.jar' }
     } else {
         implementation 'maven.modrinth:touhou-little-maid:OWz8ZVwo' // 1.5.4 NeoForge
-        implementation 'maven.modrinth:irons-spells-n-spellbooks:ZRR0xe46' // 3.16.5
-        implementation 'maven.modrinth:irons-lib:UhUo5Pkj' // 2.5.0
+        implementation 'maven.modrinth:irons-spells-n-spellbooks:ESF1TsdH' // 4.0.0
+        implementation 'maven.modrinth:irons-lib:pocbypzL' // 2.5.1
+        implementation 'io.redspace:skillcasting:1.21.1-1.0.0'
         implementation 'maven.modrinth:geckolib:k7D9pAsm' // 4.9.6 NeoForge
         runtimeOnly 'maven.modrinth:curios:8lywiRts' // 9.6.1
         runtimeOnly 'maven.modrinth:playeranimator:HJZB6bmA' // 2.0.4 for Forge/NeoForge
@@ -70,3 +72,5 @@ processResources {
 }
 jar { from('LICENSE') { into 'META-INF' } }
 test { useJUnitPlatform() }
+
+apply from: 'gradle/universal.gradle'

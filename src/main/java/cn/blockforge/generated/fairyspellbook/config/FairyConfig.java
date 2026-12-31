@@ -84,7 +84,7 @@ public final class FairyConfig {
       builder.comment("行为相关").push("behaviour");
       FOLLOW_DISTANCE = builder.comment("驯服后的妖精离主人超过这个距离（格）就会飞回主人身边，默认 4.0。")
          .defineInRange("followDistance", 4.0, 2.0, 128.0);
-      TELEPORT_DISTANCE = builder.comment("驯服后的妖精离主人超过这个距离（格）就直接传送到主人身边。")
+      TELEPORT_DISTANCE = builder.comment("跟随时离主人超过这个距离（格）会传送回来。战斗时会为追击和环绕留出距离，目标离主人超过 48 格则停止追击。")
          .defineInRange("teleportDistance", 20.0, 4.0, 256.0);
       SELF_HEAL_THRESHOLD = builder.comment("妖精自身血量比例低于这个值时，使用「自愈」模式的法术，默认 0.9。")
          .defineInRange("selfHealThreshold", 0.9, 0.0, 1.0);
@@ -101,7 +101,7 @@ public final class FairyConfig {
       AUTO_ATTACK_RANGE = builder.comment("界面上打开「主动攻击」以后，妖精主动找敌对怪物战斗的搜索范围（格），默认 16.0。")
          .defineInRange("autoAttackRange", 16.0, 4.0, 48.0);
       AUTO_ATTACK_BLACKLIST = builder.comment("主动索敌时忽略的生物类型，填写完整实体 ID，例如 minecraft:zombie。空列表表示不限制。")
-         .defineListAllowEmpty(List.of("autoAttackBlacklist"), () -> List.of("touhou_little_maid:fairy"),
+         .defineListAllowEmpty(List.of("autoAttackBlacklist"), () -> List.of("touhou_little_maid:fairy", "touhou_little_maid_spell:stellar_witch"),
             value -> value instanceof String id && id.contains(":") && ResourceLocation.tryParse(id) != null);
       DEFAULT_WANDER_RADIUS = builder.comment("新驯服的妖精默认的游荡半径（格），默认 10。")
          .defineInRange("defaultWanderRadius", 10, 4, 64);

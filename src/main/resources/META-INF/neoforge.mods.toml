@@ -30,6 +30,12 @@ side="BOTH"
 [[dependencies.${mod_id}]]
 modId="irons_spellbooks"
 type="required"
-versionRange="[0,)"
+versionRange="[1.21.1-4.0.0,1.21.1-5.0.0)"
+ordering="AFTER"
+side="BOTH"
+[[dependencies.${mod_id}]]
+modId="skillcasting"
+type="required"
+versionRange="[1.21.1-1.0.0,)"
 ordering="AFTER"
 side="BOTH"

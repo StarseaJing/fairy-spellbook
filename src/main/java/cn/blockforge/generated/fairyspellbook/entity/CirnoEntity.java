@@ -6,10 +6,10 @@ import cn.blockforge.generated.fairyspellbook.data.FairyState;
 import cn.blockforge.generated.fairyspellbook.network.CirnoVoicePacket;
 import cn.blockforge.generated.fairyspellbook.spell.PerfectFreezeSpell;
 import com.github.tartaricacid.touhoulittlemaid.init.InitItems;
-import io.redspace.ironsspellbooks.api.registry.AttributeRegistry;
-import io.redspace.ironsspellbooks.api.registry.SpellRegistry;
-import io.redspace.ironsspellbooks.api.spells.AbstractSpell;
-import io.redspace.ironsspellbooks.api.spells.ISpellContainer;
+import io.redspace.ironsspellbooks.registries.AttributeRegistry;
+import io.redspace.ironsspellbooks.registries.SpellRegistry;
+import io.redspace.ironsspellbooks.spells.AbstractSpell;
+import cn.blockforge.generated.fairyspellbook.spell.FairyScrolls;
 import io.redspace.ironsspellbooks.registries.ItemRegistry;
 import java.util.HashMap;
 import java.util.Map;
@@ -289,7 +289,7 @@ public class CirnoEntity extends TamableFairyEntity {
 
    private void dropSpellScroll(AbstractSpell spell) {
       ItemStack scroll = new ItemStack(ItemRegistry.SCROLL.get());
-      ISpellContainer.createScrollContainer(spell, 1, scroll);
+      FairyScrolls.set(spell, 1, scroll);
       this.spawnAtLocation(scroll);
    }
 
@@ -384,14 +384,14 @@ public class CirnoEntity extends TamableFairyEntity {
          state.setSlotMode(i, FIXED_SPELL_MODES[i]);
          ResourceLocation id = ResourceLocation.tryParse(FIXED_SPELL_IDS[i]);
          AbstractSpell spell = id == null ? null : SpellRegistry.getSpell(id);
-         if (spell == null || spell == SpellRegistry.none()) {
+         if (spell == null) {
             state.setSpell(i, ItemStack.EMPTY);
             continue;
          }
 
          int level = Math.max(1, spell.getMaxLevel());
          ItemStack scroll = new ItemStack(ItemRegistry.SCROLL.get());
-         ISpellContainer.createScrollContainer(spell, level, scroll);
+         FairyScrolls.set(spell, level, scroll);
          state.setSpell(i, scroll);
       }
    }

@@ -1,0 +1,35 @@
+sourceSets {
+    universal {
+        compileClasspath += sourceSets.main.compileClasspath
+    }
+    packager
+}
+
+dependencies {
+    packagerImplementation 'org.ow2.asm:asm-commons:9.10.1'
+    packagerImplementation 'org.ow2.asm:asm-tree:9.10.1'
+    packagerImplementation 'com.google.code.gson:gson:2.10.1'
+}
+
+def legacyModJar = providers.gradleProperty('legacyModJar')
+def modernModJar = tasks.named('jar', Jar).flatMap { it.archiveFile }
+def combinedModJar = layout.buildDirectory.file("libs/${base.archivesName.get()}-${project.version}-universal.jar")
+
+tasks.register('universalJar', JavaExec) {
+    group = 'build'
+    description = 'Package the Iron 3 and Iron 4 implementations as one NeoForge mod.'
+    dependsOn tasks.named('jar'), tasks.named('universalClasses'), tasks.named('packagerClasses')
+    classpath = sourceSets.packager.runtimeClasspath
+    mainClass = 'cn.blockforge.generated.fairyspellbook.packager.UniversalJar'
+    inputs.file(legacyModJar.map { file(it) })
+    inputs.file(modernModJar)
+    inputs.files(sourceSets.universal.output)
+    inputs.property('modVersion', project.version.toString())
+    outputs.file(combinedModJar)
+
+    doFirst {
+        args file(legacyModJar.get()).absolutePath, modernModJar.get().asFile.absolutePath,
+            sourceSets.universal.output.classesDirs.singleFile.absolutePath, combinedModJar.get().asFile.absolutePath,
+            project.version.toString()
+    }
+}

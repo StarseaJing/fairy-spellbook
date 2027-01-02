@@ -484,7 +484,7 @@ class FairySpellbookRegressionTest {
             assertEquals(120.0F, luna.getMaxHealth());
             assertEquals(120.0F, luna.getHealth());
             assertEquals(20, luna.getArmorValue());
-            assertTrue(state.isAutoAttackEnabled());
+            assertFalse(state.isAutoAttackEnabled());
             assertNull(luna.getTarget());
             assertEquals(5, luna.getSpellCastIntervalTicks());
             assertEquals(17, state.getSpellSlotCount());
@@ -494,15 +494,15 @@ class FairySpellbookRegressionTest {
             assertEquals(FairyState.MODE_SELF_HEAL, state.getSlotMode(14));
             assertEquals(FairyState.MODE_HEAL, state.getSlotMode(15));
 
-            for (int slot : new int[]{2, 3, 4, 6, 10, 11, 12, 13, 14, 15, 16}) {
+            for (int slot : new int[]{0, 2, 3, 4, 6, 10, 11, 12, 13, 14, 15, 16}) {
                var data = FairySpellCaster.readScroll(state.getSpell(slot));
                assertNotNull(data, "Missing Iron's spell in slot " + slot);
                assertEquals(data.getSpell().getMaxLevel(), data.getLevel());
             }
 
-            var optional = List.of("apprenticecodex:lightning_arrow", "peyroscythe:black_fireball",
+            var optional = List.of("peyroscythe:black_fireball",
                "apprenticecodex:moon_light", "apprenticecodex:shiden", "apprenticecodex:slash_blade");
-            int[] optionalSlots = {0, 5, 7, 8, 9};
+            int[] optionalSlots = {5, 7, 8, 9};
             for (int i = 0; i < optionalSlots.length; i++) {
                int slot = optionalSlots[i];
                var registered = SpellRegistry.getSpell(ResourceLocation.parse(optional.get(i)));
@@ -516,6 +516,7 @@ class FairySpellbookRegressionTest {
                }
             }
 
+            assertEquals("irons_spellbooks:magic_arrow", FairySpellCaster.readScroll(state.getSpell(0)).getSpell().getSkillId().toString());
             assertEquals("irons_spellbooks:lightning_bolt", FairySpellCaster.readScroll(state.getSpell(4)).getSpell().getSkillId().toString());
             assertEquals("irons_spellbooks:counterspell", FairySpellCaster.readScroll(state.getSpell(6)).getSpell().getSkillId().toString());
             assertEquals(FairyState.MODE_RANGED, state.getSlotMode(6));

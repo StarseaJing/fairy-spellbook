@@ -112,6 +112,17 @@ public class TamableFairyEntity extends TamableAnimal implements RangedAttackMob
    private int idleLookNextChangeTick;
    private boolean idleLookTargetSet;
 
+   // 仅服务端使用，不随实体存盘。转向或短暂换路允许停顿，长期停滞仍会触发原有召回。
+   private int detourRecallUntil;
+
+   public void deferRecallForDetour() {
+      this.detourRecallUntil = this.tickCount + 20;
+   }
+
+   public boolean isFlyingDetour(Player owner) {
+      return this.tickCount < this.detourRecallUntil && FairyAggro.inRange(this.distanceToSqr(owner));
+   }
+
    public TamableFairyEntity(EntityType<? extends TamableAnimal> entityType, Level level) {
       super(entityType, level);
       this.moveControl = new FlyingMoveControl(this, 15, true);

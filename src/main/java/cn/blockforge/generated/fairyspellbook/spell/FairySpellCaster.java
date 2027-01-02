@@ -394,7 +394,8 @@ public final class FairySpellCaster {
       int chant = spell.getCastType() == CastType.CONTINUOUS ? 0
          : castDuration(fairy, state, slot, buildContext(fairy, spell, data.getLevel(), target), session.isMelee(), session);
       long nextStart = session.getNextSegmentAt() - chant;
-      if (session.isMelee() && (now < nextStart || target != null && fairy.distanceTo(target) > MULTI_MELEE_CAST_RANGE)) {
+      if (session.isMelee() && (now < nextStart || target != null
+         && (fairy.distanceTo(target) > MULTI_MELEE_CAST_RANGE || !fairy.hasLineOfSight(target)))) {
          if (state.getStance(now) == FairyState.STANCE_ORBIT || now >= nextStart) {
             state.setStance(FairyState.STANCE_DASH, now + 80L);
          }

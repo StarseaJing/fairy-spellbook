@@ -1,6 +1,8 @@
 // Adapted from Touhou Little Maid: Spell, Copyright (c) DreamCat, MIT (see META-INF/LICENSE).
 package cn.blockforge.generated.fairyspellbook.data;
 
+import cn.blockforge.generated.fairyspellbook.entity.SummonedCirnoEntity;
+import cn.blockforge.generated.fairyspellbook.entity.TamableFairyEntity;
 import com.github.tartaricacid.touhoulittlemaid.entity.passive.EntityMaid;
 import io.redspace.skillcasting.summon.ISummon;
 import net.minecraft.server.level.ServerLevel;
@@ -87,6 +89,16 @@ public final class FairyAlliance {
         }
         // TamableFairyEntity.isAlliedTo 会回调这里；直接比较队伍，避免同队实体无限递归。
         return firstTeam.isAlliedTo(secondTeam) || secondTeam.isAlliedTo(firstTeam);
+    }
+
+    /** 范围法术会直接点燃或施加效果，必须在选择受术者时就识别施法妖精的主人。 */
+    public static boolean protectsPlayerFromSpell(@Nullable Entity target, @Nullable Entity source) {
+        if (!(target instanceof Player)) return false;
+        Entity caster = source instanceof Projectile projectile ? projectile.getOwner() : source;
+        if (!(caster instanceof TamableFairyEntity fairy)) return false;
+        if (fairy.isTame() && target.getUUID().equals(fairy.getOwnerUUID())) return true;
+        // 召唤琪露诺原有的保护还包括主人同队玩家。
+        return fairy instanceof SummonedCirnoEntity && areFriendly(fairy, target);
     }
 
     public static boolean isFriendlyDamage(LivingEntity target, @Nullable Entity causing, @Nullable Entity direct) {

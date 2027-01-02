@@ -15,6 +15,7 @@ import com.github.tartaricacid.touhoulittlemaid.entity.passive.EntityMaid;
 import cn.blockforge.generated.fairyspellbook.spell.FairySpellData;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Random;
 import java.util.UUID;
@@ -23,6 +24,8 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.util.Mth;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.Mob;
+import net.minecraft.world.entity.ai.memory.MemoryModuleType;
 import net.minecraft.world.entity.monster.Enemy;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.phys.AABB;
@@ -30,6 +33,8 @@ import net.minecraft.world.phys.AABB;
 public final class FairyBehaviour {
    private static final int CAST_CHECK_INTERVAL = 4;
    private static final int AUTO_ATTACK_CHECK_INTERVAL = 10;
+   private static final int GUARD_CHECK_INTERVAL = 4;
+   private static final double GUARD_RANGE = 10.0;
    private static final int POWER_SYNC_INTERVAL = 20;
    public static final double COMBAT_RANGE = 32.0;
    private static final double RANGED_CAST_RANGE = 24.0;
@@ -186,6 +191,9 @@ public final class FairyBehaviour {
                   LivingEntity target = fairy.resolveCombatTarget(level);
                   if (target == null && owner != null) {
                      target = pickTargetFromOwner(fairy, owner);
+                  }
+                  if (target == null && !state.isAutoAttackEnabled() && staggeredTick % GUARD_CHECK_INTERVAL == 0) {
+                     target = pickGuardThreat(fairy, owner);
                   }
 
                   if (target == null && state.isAutoAttackEnabled() && staggeredTick % AUTO_ATTACK_CHECK_INTERVAL == 0) {
@@ -490,6 +498,46 @@ public final class FairyBehaviour {
       return fairy.distanceToSqr(owner) > combatLimit * combatLimit;
    }
 
+   /** 先手只看受威胁者自身的 10 格范围。实际受击、主人主动交战及已有目标仍走原有仇恨逻辑。 */
+   @Nullable
+   private static LivingEntity pickGuardThreat(TamableFairyEntity fairy, @Nullable Player owner) {
+      if (owner != null && FairyHelper.isAttackableTarget(owner) && FairyAggro.inRange(fairy.distanceToSqr(owner))) {
+         LivingEntity threat = pickThreatNear(fairy, owner);
+         if (threat != null) return threat;
+      }
+      return pickThreatNear(fairy, fairy);
+   }
+
+   @Nullable
+   private static LivingEntity pickThreatNear(TamableFairyEntity fairy, LivingEntity defended) {
+      List<Mob> threats = fairy.level().getEntitiesOfClass(Mob.class, defended.getBoundingBox().inflate(GUARD_RANGE),
+         mob -> mob != fairy && mob != defended && threatensNearby(mob, defended)
+            && FairyAggro.inRange(fairy.distanceToSqr(mob)) && mob.canAttack(defended) && fairy.canAttack(mob)
+            && !mob.isAlliedTo(defended) && !defended.isAlliedTo(mob) && !FairyConfig.isAutoAttackBlacklisted(mob.getType()));
+      // 主人优先，同一受威胁者取最近的敌人。若换目标事件被取消，继续尝试下一个。
+      if (threats.size() > 1) threats.sort(Comparator.comparingDouble(defended::distanceToSqr));
+      for (Mob threat : threats) {
+         if (fairy.respondToAttack(threat)) return threat;
+      }
+      return null;
+   }
+
+   public static boolean canPreemptThreat(TamableFairyEntity fairy, LivingEntity target) {
+      if (!fairy.isTame() || fairy.getFairyState().isAutoAttackEnabled() || !(target instanceof Mob mob)) return false;
+      return threatensNearby(mob, fairy)
+         || fairy.getOwner() instanceof Player owner && FairyHelper.isAttackableTarget(owner) && threatensNearby(mob, owner);
+   }
+
+   private static boolean threatensNearby(Mob mob, LivingEntity defended) {
+      if (defended.distanceToSqr(mob) > GUARD_RANGE * GUARD_RANGE) return false;
+      LivingEntity target = mob.getTarget();
+      if (target != null) return target == defended;
+      // 部分生物只通过 Brain 记录敌人。未注册该记忆的普通 Mob 不能直接调用 getMemory。
+      var brain = mob.getBrain();
+      return brain.hasMemoryValue(MemoryModuleType.ATTACK_TARGET)
+         && brain.getMemory(MemoryModuleType.ATTACK_TARGET).orElse(null) == defended;
+   }
+
    @Nullable
    private static LivingEntity pickTargetFromOwner(TamableFairyEntity fairy, Player owner) {
       LivingEntity attacked = owner.getLastHurtMob();
@@ -592,7 +640,7 @@ public final class FairyBehaviour {
    }
 
    private static boolean dashOrCastMelee(TamableFairyEntity fairy, FairyState state, LivingEntity target, double distance, long now, List<Integer> meleeSlots) {
-      if (distance <= 3.5) {
+      if (distance <= 3.5 && fairy.hasLineOfSight(target)) {
          if (castAny(fairy, state, meleeSlots, target, now, true)) {
             state.setLastCombatStyle(2);
             return true;

@@ -12,7 +12,7 @@
 复建 1.0.3 手部蓄力补充版时，旧版适配使用 [2b09b40](https://github.com/StarseaJing/fairy-spellbook/commit/2b09b40b43a62eb9e1e3b0183c1018c6f836df8a)，4.x 使用 [82d6384](https://github.com/StarseaJing/fairy-spellbook/commit/82d63849b1659ee53a3f5211ca95cce30f47a0ae)。
 
 ```sh
-./gradlew universalJar -PlegacyModJar="/path/to/iron3/build/libs/fairy_spellbook-1.21.1-neoforge-1.0.4.jar"
+./gradlew universalJar -PlegacyModJar="/path/to/iron3/build/libs/fairy_spellbook-1.21.1-neoforge-1.0.5.jar"
 ```
 
 安装 `build/libs/` 下文件名带 `-universal` 的 JAR。这个 JAR 自带两套适配代码，搭配当前整合包对应的铁魔法及其前置使用。

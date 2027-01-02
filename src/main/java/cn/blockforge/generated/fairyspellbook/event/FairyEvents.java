@@ -20,7 +20,11 @@ import io.redspace.ironsspellbooks.effect.AbyssalShroudEffect;
 import io.redspace.ironsspellbooks.effect.EvasionEffect;
 import io.redspace.ironsspellbooks.registries.MobEffectRegistry;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.WeakHashMap;
 import java.util.UUID;
 import net.minecraft.ChatFormatting;
 import net.minecraft.core.particles.ParticleTypes;
@@ -47,6 +51,7 @@ import net.minecraft.world.phys.EntityHitResult;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.event.entity.EntityJoinLevelEvent;
+import net.neoforged.neoforge.event.entity.EntityLeaveLevelEvent;
 import net.neoforged.neoforge.event.entity.ProjectileImpactEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
 import net.neoforged.neoforge.event.entity.living.LivingIncomingDamageEvent;
@@ -69,6 +74,8 @@ public final class FairyEvents {
    private static final float CIRNO_FAIRY_DAMAGE_MULTIPLIER = 0.65F;
    /** 防止「生命联结」分摊伤害时递归触发自己，导致伤害被无限分摊。 */
    private static boolean lifeLinkSharing = false;
+   // 仅在服务端主线程维护。按世界记录已加载妖精，换主或增减效果无需等待索引更新。
+   private static final Map<ServerLevel, Set<TamableFairyEntity>> LOADED_FAIRIES = new WeakHashMap<>();
 
    private FairyEvents() {
    }
@@ -78,7 +85,18 @@ public final class FairyEvents {
    }
 
    @SubscribeEvent
+   public static void onEntityLeave(EntityLeaveLevelEvent event) {
+      if (event.getLevel() instanceof ServerLevel level && event.getEntity() instanceof TamableFairyEntity fairy) {
+         Set<TamableFairyEntity> fairies = LOADED_FAIRIES.get(level);
+         if (fairies != null) fairies.remove(fairy);
+      }
+   }
+
+   @SubscribeEvent
    public static void onEntityJoin(EntityJoinLevelEvent event) {
+      if (event.getLevel() instanceof ServerLevel level && event.getEntity() instanceof TamableFairyEntity fairy) {
+         LOADED_FAIRIES.computeIfAbsent(level, ignored -> Collections.newSetFromMap(new WeakHashMap<>())).add(fairy);
+      }
       if (!event.getLevel().isClientSide && event.getEntity() instanceof EntityFairy wildFairy) {
          // Goal 不随 NBT 保存。区块重载后检查实际目标集合，而不是上次加载留下的标记。
          if (wildFairy.goalSelector.getAvailableGoals().stream().noneMatch(goal -> goal.getGoal() instanceof FairyPacifyGoal)) {
@@ -211,6 +229,14 @@ public final class FairyEvents {
          if (target.hasEffect(FairySpellbook.FAIRY_BLESSING_EFFECT) && source.is(DamageTypeTags.IS_FALL)) {
             event.setCanceled(true);
          }
+      }
+   }
+
+   // 在护甲减伤和生命联结分摊后只放大夜自身承受的神圣伤害。
+   @SubscribeEvent
+   public static void onYoruHolyDamage(LivingDamageEvent.Pre event) {
+      if (event.getEntity() instanceof YoruEntity yoru && !yoru.level().isClientSide && YoruEntity.isHolyDamage(event.getSource())) {
+         event.setNewDamage(event.getNewDamage() * 1.30F);
       }
    }
 
@@ -420,9 +446,8 @@ public final class FairyEvents {
       UUID ownerId = fairy.getOwnerUUID();
       List<TamableFairyEntity> sharers = new ArrayList<>();
 
-      for (Entity candidate : serverLevel.getAllEntities()) {
-         if (candidate instanceof TamableFairyEntity other
-            && other != fairy
+      for (TamableFairyEntity other : LOADED_FAIRIES.getOrDefault(serverLevel, Collections.emptySet())) {
+         if (other != fairy && other.level() == serverLevel && serverLevel.getEntity(other.getId()) == other
             && other.isAlive()
             && other.isTame()
             && ownerId.equals(other.getOwnerUUID())

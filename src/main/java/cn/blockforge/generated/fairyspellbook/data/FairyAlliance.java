@@ -32,13 +32,23 @@ public final class FairyAlliance {
     private static final int OWNER_TRACE_LIMIT = 8;
 
     private static final String ARS_SUMMON = "com.hollingsworth.arsnouveau.api.entity.ISummon";
-    private static final String GOETY_OWNED = "com.Polarice3.Goety.api.entities.IOwned";
     private static final String SLASHBLADE_SHOOTABLE = "mods.flammpfeil.slashblade.entity.IShootable";
     private static final String WIZARDRY_SERVICES = "com.binaris.wizardry.core.platform.Services";
 
     private static final Map<String, Optional<Class<?>>> OPTIONAL_TYPES = new ConcurrentHashMap<>();
     private static final Map<MethodKey, Optional<Method>> METHODS = new ConcurrentHashMap<>();
     private static final Map<Class<?>, Boolean> OWNER_CAPABLE_CACHE = new ConcurrentHashMap<>();
+    // 只接受同时公开实体归属与 UUID 归属的实例方法。按类型缓存，普通生物只探测一次。
+    private static final ClassValue<Optional<OwnerAccess>> OWNER_ACCESS = new ClassValue<>() {
+        @Override
+        protected Optional<OwnerAccess> computeValue(Class<?> type) {
+            Method id = ownerGetter(type, "getOwnerId", UUID.class);
+            if (id == null) return Optional.empty();
+            Method direct = ownerGetter(type, "getTrueOwner", Entity.class);
+            Method master = ownerGetter(type, "getMasterOwner", Entity.class);
+            return direct == null && master == null ? Optional.empty() : Optional.of(new OwnerAccess(direct, master, id));
+        }
+    };
     private static final Optional<Object> WIZARDRY_OBJECT_DATA = loadStaticField(WIZARDRY_SERVICES, "OBJECT_DATA");
     private static final Optional<Method> WIZARDRY_GET_MINION_DATA = resolveWizardryGetMinionDataMethod();
 
@@ -183,13 +193,10 @@ public final class FairyAlliance {
                 return new DirectOwner(owner, owner.getUUID());
             }
         }
-        if (isOptionalInstance(entity, GOETY_OWNED)) {
-            Entity owner = invokeOptionalEntity(entity, GOETY_OWNED, "getTrueOwner");
-            if (owner == null) {
-                owner = invokeOptionalEntity(entity, GOETY_OWNED, "getMasterOwner");
-            }
-            UUID ownerId = owner != null ? owner.getUUID() : invokeOptionalUuid(entity, GOETY_OWNED, "getOwnerId");
-            return (owner == null && ownerId == null) ? DirectOwner.EMPTY : new DirectOwner(owner, ownerId);
+        Optional<OwnerAccess> access = OWNER_ACCESS.get(entity.getClass());
+        if (access.isPresent()) {
+            DirectOwner resolved = access.get().resolve(entity);
+            if (!resolved.isEmpty()) return resolved;
         }
         if (isOptionalInstance(entity, ARS_SUMMON)) {
             Entity owner = invokeOptionalEntity(entity, ARS_SUMMON, "getOwnerAlt");
@@ -223,6 +230,32 @@ public final class FairyAlliance {
             return owner == null ? DirectOwner.EMPTY : new DirectOwner(owner, owner.getUUID());
         }
         return DirectOwner.EMPTY;
+    }
+
+    @Nullable
+    private static Method ownerGetter(Class<?> type, String name, Class<?> result) {
+        return findPublicNoArgMethod(new MethodKey(type, name, result, null))
+                .filter(method -> !Modifier.isStatic(method.getModifiers())).orElse(null);
+    }
+
+    private record OwnerAccess(@Nullable Method direct, @Nullable Method master, Method id) {
+        DirectOwner resolve(Entity entity) {
+            Entity owner = (Entity) read(direct, entity);
+            if (owner == null) owner = (Entity) read(master, entity);
+            if (owner != null) return new DirectOwner(owner, owner.getUUID());
+            UUID uuid = (UUID) read(id, entity);
+            return uuid == null ? DirectOwner.EMPTY : new DirectOwner(null, uuid);
+        }
+
+        @Nullable
+        private static Object read(@Nullable Method method, Entity entity) {
+            if (method == null) return null;
+            try {
+                return method.invoke(entity);
+            } catch (ReflectiveOperationException | RuntimeException | LinkageError ignored) {
+                return null;
+            }
+        }
     }
 
     private record DirectOwner(@Nullable Entity owner, @Nullable UUID ownerId) {
@@ -437,7 +470,7 @@ public final class FairyAlliance {
             return true;
         }
         if (ISummon.class.isAssignableFrom(clazz)
-                || isTypeAssignableTo(clazz, GOETY_OWNED)
+                || OWNER_ACCESS.get(clazz).isPresent()
                 || isTypeAssignableTo(clazz, ARS_SUMMON)
                 || isTypeAssignableTo(clazz, SLASHBLADE_SHOOTABLE)) {
             return true;

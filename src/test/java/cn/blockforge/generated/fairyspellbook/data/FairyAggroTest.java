@@ -91,6 +91,51 @@ class FairyAggroTest {
       assertNull(aggro.restore(1, id -> id, id -> true));
    }
 
+   @Test void unconfirmedThreatCanRetargetBrieflyButExpiresAfterFortyQuietTicks() {
+      aggro.remember(boss, 0, true);
+      aggro.markGuardTarget(boss);
+      for (int tick = 1; tick <= 300; tick++) {
+         assertTrue(aggro.keepGuardTarget(boss, tick % 30 == 0, false));
+         aggro.remember(boss, tick, false);
+      }
+      assertTrue(aggro.isGuardTarget(boss));
+      for (int i = 0; i < 39; i++) assertTrue(aggro.keepGuardTarget(boss, false, false));
+      assertFalse(aggro.keepGuardTarget(boss, false, false));
+      assertNull(aggro.restore(340, id -> id, id -> true));
+   }
+
+   @Test void guardOriginSurvivesInterruptionAndSaveButActualCombatTakesPrecedence() {
+      aggro.remember(boss, 0, true);
+      aggro.markGuardTarget(boss);
+      aggro.remember(add, 1, true);
+      aggro.forget(add);
+      aggro.remember(boss, 2, false);
+      CompoundTag tag = new CompoundTag();
+      aggro.save(tag);
+      aggro.load(tag, false);
+      assertTrue(aggro.isGuardTarget(boss));
+      assertTrue(aggro.keepGuardTarget(boss, false, true));
+      assertFalse(aggro.isGuardTarget(boss));
+      assertTrue(aggro.isReactive(boss, 3));
+      aggro.markGuardTarget(boss);
+      aggro.remember(boss, 4, true);
+      assertFalse(aggro.isGuardTarget(boss));
+      assertTrue(aggro.isReactive(boss, 5));
+   }
+
+   @Test void ownerCombatRecordsAreIndependentForEachPetAndDirection() {
+      assertTrue(aggro.observeOwnerHit(1, 2, 100, false));
+      assertFalse(aggro.observeOwnerHit(1, 2, 100, false));
+      assertTrue(aggro.observeOwnerHit(1, 2, 100, true));
+      assertFalse(aggro.observeOwnerHit(1, 2, 100, true));
+      assertTrue(new FairyAggro().observeOwnerHit(1, 2, 100, false));
+      assertTrue(aggro.observeOwnerHit(1, 3, 100, false));
+      assertTrue(aggro.observeOwnerHit(1, 3, 101, false));
+      assertTrue(aggro.observeOwnerHit(4, 3, 101, false));
+      aggro.clear();
+      assertTrue(aggro.observeOwnerHit(4, 3, 101, false));
+   }
+
    @Test void ownerHitWindowAndPursuitBoundaries() {
       assertTrue(FairyAggro.recentHit(299, 100));
       assertFalse(FairyAggro.recentHit(300, 100));

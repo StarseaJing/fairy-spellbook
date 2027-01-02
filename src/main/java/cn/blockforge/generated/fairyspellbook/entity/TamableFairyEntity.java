@@ -1,6 +1,7 @@
 package cn.blockforge.generated.fairyspellbook.entity;
 
 import cn.blockforge.generated.fairyspellbook.FairySpellbook;
+import cn.blockforge.generated.fairyspellbook.ai.FairyDoorPassage;
 import cn.blockforge.generated.fairyspellbook.ai.FairyFollowOwnerGoal;
 import cn.blockforge.generated.fairyspellbook.ai.FairyOrbitGoal;
 import cn.blockforge.generated.fairyspellbook.ai.FairySingGoal;
@@ -101,6 +102,12 @@ public class TamableFairyEntity extends TamableAnimal implements RangedAttackMob
    private static final EntityDataAccessor<Integer> DATA_SINGING_ANIM = SynchedEntityData.defineId(TamableFairyEntity.class, EntityDataSerializers.INT);
    private static final EntityDataAccessor<Long> DATA_CURTSY_END = SynchedEntityData.defineId(TamableFairyEntity.class, EntityDataSerializers.LONG);
    private final FairyState fairyState = new FairyState();
+   private final FairyDoorPassage doorPassage = new FairyDoorPassage();
+
+   public FairyDoorPassage doorPassage() {
+      return doorPassage;
+   }
+
    /** 法术召唤出来的妖精还剩多少 tick 就要消失。 */
    private int legacySummonTicksLeft;
    /** 被雷电劈中提升过最大生命上限的次数（0～2，存盘）。 */
@@ -114,6 +121,29 @@ public class TamableFairyEntity extends TamableAnimal implements RangedAttackMob
 
    // 仅服务端使用，不随实体存盘。转向或短暂换路允许停顿，长期停滞仍会触发原有召回。
    private int detourRecallUntil;
+   // 仅缓存本实体的短期注视目标，读档后重新选择。
+   @Nullable private UUID temptingPlayer;
+   private int nextTemptationScan;
+   // 外部嘲讽只在短时间内稳定当前转火。实体 ID 不随存档保留。
+   private static final int REDIRECT_TICKS = 12;
+   private int redirectFrom;
+   private int redirectTo;
+   private int redirectStarted;
+   private int redirectUntil;
+
+   @Nullable
+   public UUID getTemptingPlayer() {
+      return temptingPlayer;
+   }
+
+   public boolean needsTemptationScan() {
+      return tickCount >= nextTemptationScan;
+   }
+
+   public void cacheTemptingPlayer(@Nullable Player player) {
+      temptingPlayer = player == null ? null : player.getUUID();
+      nextTemptationScan = tickCount + 5 - Math.floorMod(tickCount + getId(), 5);
+   }
 
    public void deferRecallForDetour() {
       this.detourRecallUntil = this.tickCount + 20;
@@ -268,6 +298,7 @@ public class TamableFairyEntity extends TamableAnimal implements RangedAttackMob
          this.setDeltaMovement(Vec3.ZERO);
       }
       super.tick();
+      if (!this.level().isClientSide) this.doorPassage.tick(this);
       if (curtsying) {
          this.setDeltaMovement(Vec3.ZERO);
          if (this.level() instanceof ServerLevel && this.getOwner() instanceof Player player) {
@@ -316,6 +347,12 @@ public class TamableFairyEntity extends TamableAnimal implements RangedAttackMob
 
    public boolean isCurtsying() {
       return this.getCurtsyTicksLeft() > 0L;
+   }
+
+   /** 船、矿车等自动搭载时会检查 canRide，指令和冰封法术的强制骑乘仍走原版流程。 */
+   @Override
+   protected boolean canRide(Entity vehicle) {
+      return !this.isTame() && super.canRide(vehicle);
    }
 
    @Override
@@ -578,7 +615,7 @@ public class TamableFairyEntity extends TamableAnimal implements RangedAttackMob
       player.displayClientMessage(Component.translatable(behaviourMessageKey(next)).withStyle(ChatFormatting.LIGHT_PURPLE), true);
    }
 
-   private static String behaviourMessageKey(int behaviour) {
+   public static String behaviourMessageKey(int behaviour) {
       return switch (behaviour) {
          case 1 -> "message.fairy_spellbook.sitting";
          case 2 -> "message.fairy_spellbook.wandering";
@@ -684,23 +721,51 @@ public class TamableFairyEntity extends TamableAnimal implements RangedAttackMob
    /** 反击、协助主人和外部指定目标都不要求已有仇恨记录。 */
    public boolean respondToAttack(LivingEntity target) {
       if (!this.isPossibleCombatTarget(target)) return false;
+      LivingEntity current = super.getTarget();
+      // 响应外部转火后避免被原敌人的连续伤害立刻拉回，其他敌人仍可正常触发护主。
+      if (target.getId() == redirectFrom && this.holdingRedirect(current) && this.hasLineOfSight(current)) return false;
       return this.assignCombatTarget(target, true);
    }
 
    private boolean assignCombatTarget(LivingEntity target, boolean reactive) {
-      super.setTarget(target);
-      // Forge 的换目标事件可能被取消，不能把未实际选中的对象记进仇恨。
-      if (super.getTarget() != target) return false;
+      if (super.getTarget() != target) {
+         super.setTarget(target);
+         // 换目标事件可能被取消，不能把未实际选中的对象记进仇恨。
+         if (super.getTarget() != target) return false;
+         redirectUntil = 0;
+      }
       this.fairyState.getAggro().remember(target.getUUID(), this.level().getGameTime(), reactive);
       return true;
    }
 
+   private boolean holdingRedirect(@Nullable LivingEntity current) {
+      return this.tickCount < redirectUntil && current != null && current.getId() == redirectTo
+         && this.isTame() && this.canEngage(current);
+   }
+
    @Override
    public void setTarget(@Nullable LivingEntity target) {
+      LivingEntity current = super.getTarget();
       if (target != null) {
-         // 外部指定的目标无需已有交战记录，仍须通过战斗目标检查。
-         this.respondToAttack(target);
-      } else if (!this.canEngage(super.getTarget())) {
+         if (!this.isPossibleCombatTarget(target)) return;
+         if (this.holdingRedirect(current)) {
+            if (current == target) {
+               redirectUntil = this.tickCount + REDIRECT_TICKS;
+               return;
+            }
+            // 多个嘲讽来源可能在同一刻逐一指定自己。保留已选中的有效目标，
+            // 但允许不可见目标让位给可见目标，以及同刻的下一层异类转火。
+            boolean chained = this.tickCount == redirectStarted && target.getId() != redirectFrom
+               && current.getType() != target.getType();
+            if (!chained && (this.hasLineOfSight(current) || !this.hasLineOfSight(target))) return;
+         }
+         if (this.assignCombatTarget(target, true) && this.isTame() && current != null && current != target) {
+            redirectFrom = current.getId();
+            redirectTo = target.getId();
+            redirectStarted = this.tickCount;
+            redirectUntil = this.tickCount + REDIRECT_TICKS;
+         }
+      } else if (!this.canEngage(current)) {
          // 外部 setTarget(null) 只允许清除已经失效的目标，保留其余仇恨记忆。
          super.setTarget(null);
       }
@@ -708,6 +773,7 @@ public class TamableFairyEntity extends TamableAnimal implements RangedAttackMob
 
    /** 待机、歌唱、压制、解雇、收纳等明确脱战行为才清空所有记忆。 */
    public void clearTarget() {
+      redirectUntil = 0;
       this.fairyState.getAggro().clear();
       super.setTarget(null);
    }
@@ -718,7 +784,8 @@ public class TamableFairyEntity extends TamableAnimal implements RangedAttackMob
       FairyAggro aggro = this.fairyState.getAggro();
       LivingEntity current = this.getTarget();
       if (current != null) {
-         if (this.canEngage(current)) {
+         if (this.canEngage(current) && (!aggro.isGuardTarget(current.getUUID())
+            || FairyBehaviour.keepGuardTarget(this, current))) {
             aggro.remember(current.getUUID(), level.getGameTime(), false);
             return current;
          }

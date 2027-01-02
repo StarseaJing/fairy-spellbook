@@ -29,6 +29,7 @@ public final class UniversalJar {
     private static final String METADATA = "META-INF/neoforge.mods.toml";
     private static final String MIXINS = "fairy_spellbook.mixins.json";
     private static final String SUBSCRIBER = "Lnet/neoforged/fml/common/EventBusSubscriber;";
+    private static final String JADE_PLUGIN = "Lsnownee/jade/api/WailaPlugin;";
     private static final String MOD = "Lnet/neoforged/fml/common/Mod;";
     private static final String MANIFEST = "META-INF/MANIFEST.MF";
     private static final String IRON3_RANGE = "[1.21.1-3.16.5,1.21.1-4.0.0)";
@@ -127,7 +128,8 @@ public final class UniversalJar {
                         subscribers.put(node.name.replace('/', '.'), subscriberSides(annotation));
                     }
                 }
-                node.visibleAnnotations.removeIf(annotation -> annotation.desc.equals(MOD) || annotation.desc.equals(SUBSCRIBER));
+                node.visibleAnnotations.removeIf(annotation -> annotation.desc.equals(MOD)
+                    || annotation.desc.equals(SUBSCRIBER) || annotation.desc.equals(JADE_PLUGIN));
             }
             var writer = new ClassWriter(0);
             node.accept(writer);

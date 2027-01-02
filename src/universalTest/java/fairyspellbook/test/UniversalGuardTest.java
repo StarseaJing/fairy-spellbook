@@ -119,6 +119,19 @@ class UniversalGuardTest {
                 other.setTarget(owner);
                 observe(level, pet);
                 assertSame(other, pet.getTarget(), "No owner defense at exactly 10");
+                other.setPos(center.add(14, 0, 0));
+                for (int i = 0; i < 12; i++) observe(level, pet);
+                assertSame(other, pet.getTarget(), "Lost ongoing threat during pursuit");
+                other.setTarget(null);
+                for (int i = 0; i < 6; i++) observe(level, pet);
+                assertSame(other, pet.getTarget(), "Released on transient target loss");
+                other.setTarget(pet);
+                observe(level, pet);
+                other.setTarget(null);
+                for (int i = 0; i < 6; i++) observe(level, pet);
+                assertSame(other, pet.getTarget());
+                for (int i = 0; i < 5; i++) observe(level, pet);
+                assertNull(pet.getTarget(), "Stuck on a mob that abandoned the attack");
                 other.discard();
 
                 archer.setPos(center.add(28, 0, 0));

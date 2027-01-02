@@ -111,9 +111,6 @@ public final class FairyLivingSongManager {
 
       stopSong(caster);
       SongSession session = new SongSession(level, level.getGameTime(), clampSpellLevel(spellLevel));
-      MobEffectInstance existingNightVision = caster.getEffect(MobEffects.NIGHT_VISION);
-      session.preExistingNightVision = existingNightVision != null;
-      session.preExistingNightVisionDuration = existingNightVision != null ? existingNightVision.getDuration() : 0;
       for (TamableFairyEntity fairy : fairies) {
          if (fairy == null || !fairy.isAlive()) {
             continue;
@@ -122,7 +119,7 @@ public final class FairyLivingSongManager {
          // 从 4 个歌唱动画（iss.singing1~4）里随机挑一个。
          int anim = 1 + level.getRandom().nextInt(4);
          session.fairies.put(fairy.getUUID(), anim);
-         beginFairySinging(level, fairy, anim);
+         beginFairySinging(level, fairy, anim, session);
       }
 
       if (session.fairies.isEmpty()) {
@@ -152,7 +149,7 @@ public final class FairyLivingSongManager {
       for (UUID id : session.fairies.keySet()) {
          Entity entity = level.getEntity(id);
          if (entity instanceof TamableFairyEntity fairy) {
-            endFairySinging(level, fairy);
+            endFairySinging(level, fairy, session);
          }
       }
 
@@ -164,7 +161,7 @@ public final class FairyLivingSongManager {
       broadcastMusic(level, player, session, false);
 
       updateSpellAttributes(player, session.spellLevel, 0);
-      removeNightVision(player, session);
+      SongEffect.remove(player, session.effects, player.getEffect(MobEffects.NIGHT_VISION));
    }
 
    public static void tick(ServerPlayer player) {
@@ -198,7 +195,7 @@ public final class FairyLivingSongManager {
             && fairy.distanceToSqr(player) <= MAINTAIN_RADIUS * MAINTAIN_RADIUS;
          if (!valid) {
             if (fairy != null) {
-               endFairySinging(level, fairy);
+               endFairySinging(level, fairy, session);
             }
 
             iterator.remove();
@@ -216,7 +213,7 @@ public final class FairyLivingSongManager {
             Entity entity = level.getEntity(id);
             if (entity instanceof TamableFairyEntity fairy) {
                // 十级生命恢复效果，每秒刷新一次保证持续到歌唱结束。
-               fairy.addEffect(new MobEffectInstance(MobEffects.REGENERATION, 40, 9, false, false, false));
+               SongEffect.grant(fairy, session.effects, new MobEffectInstance(MobEffects.REGENERATION, 40, 9, false, false, false));
                level.sendParticles(
                   ParticleTypes.NOTE,
                   fairy.getX(),
@@ -256,7 +253,7 @@ public final class FairyLivingSongManager {
       session.tick++;
    }
 
-   private static void beginFairySinging(ServerLevel level, TamableFairyEntity fairy, int anim) {
+   private static void beginFairySinging(ServerLevel level, TamableFairyEntity fairy, int anim, SongSession session) {
       long now = level.getGameTime();
       FairyState state = fairy.getFairyState();
       fairy.setSingingAnim(anim);
@@ -282,23 +279,19 @@ public final class FairyLivingSongManager {
       fairy.clearTarget();
       fairy.setCombatLocked(false);
       state.setStance(0, 0L);
-      fairy.addEffect(new MobEffectInstance(MobEffects.REGENERATION, 40, 9, false, false, false));
+      SongEffect.grant(fairy, session.effects, new MobEffectInstance(MobEffects.REGENERATION, 40, 9, false, false, false));
       level.sendParticles(
          ParticleTypes.HAPPY_VILLAGER, fairy.getX(), fairy.getY() + 1.0, fairy.getZ(), 12, 0.4, 0.5, 0.4, 0.03
       );
    }
 
-   private static void endFairySinging(ServerLevel level, TamableFairyEntity fairy) {
+   private static void endFairySinging(ServerLevel level, TamableFairyEntity fairy, SongSession session) {
+      SongEffect.remove(fairy, session.effects, fairy.getEffect(MobEffects.REGENERATION));
       if (fairy.getSingingAnim() <= 0) {
          return;
       }
 
       fairy.setSingingAnim(0);
-      MobEffectInstance regeneration = fairy.getEffect(MobEffects.REGENERATION);
-      if (regeneration != null && regeneration.getAmplifier() >= 9) {
-         fairy.removeEffect(MobEffects.REGENERATION);
-      }
-
       fairy.clearTarget();
       level.sendParticles(ParticleTypes.POOF, fairy.getX(), fairy.getY() + 0.8, fairy.getZ(), 6, 0.25, 0.3, 0.25, 0.02);
    }
@@ -342,7 +335,7 @@ public final class FairyLivingSongManager {
 
       for (LivingEntity ally : allies) {
          current.add(ally.getUUID());
-         applyAllyBuffs(ally, session.spellLevel, singerCount, heal);
+         applyAllyBuffs(ally, session, singerCount, heal);
       }
 
       Iterator<UUID> iterator = session.buffedAllies.iterator();
@@ -385,29 +378,22 @@ public final class FairyLivingSongManager {
       return player.isAlliedTo(entity);
    }
 
-   private static void applyAllyBuffs(LivingEntity ally, int spellLevel, int singerCount, boolean heal) {
+   private static void applyAllyBuffs(LivingEntity ally, SongSession session, int singerCount, boolean heal) {
       // 十级生命恢复只给参与歌唱的女仆妖精；其他盟友只获得和主人一样的加成：
       // 每秒按歌唱妖精数量回血、无限夜视，以及铁魔法的法力恢复 / 法术冷却缩减属性。
       if (heal && ally.getHealth() < ally.getMaxHealth()) {
          ally.heal((float)(HEAL_PER_FAIRY * (double)singerCount));
       }
 
-      MobEffectInstance nightVision = ally.getEffect(MobEffects.NIGHT_VISION);
-      if (nightVision == null || !nightVision.isInfiniteDuration() || nightVision.getAmplifier() != 0) {
-         ally.addEffect(new MobEffectInstance(MobEffects.NIGHT_VISION, MobEffectInstance.INFINITE_DURATION, 0, false, false, true));
-      }
-
-      updateSpellAttributes(ally, spellLevel, singerCount);
+      applyNightVision(ally, session);
+      updateSpellAttributes(ally, session.spellLevel, singerCount);
    }
 
    private static void removeAllyBuffs(SongSession session, UUID id) {
       // 女仆可能已跟随主人换维度；只查找已加载的实体，不强制加载区块。
       for (ServerLevel level : session.level.getServer().getAllLevels()) {
          if (!(level.getEntity(id) instanceof LivingEntity ally)) continue;
-         MobEffectInstance nightVision = ally.getEffect(MobEffects.NIGHT_VISION);
-         if (nightVision != null && nightVision.isInfiniteDuration() && nightVision.getAmplifier() == 0 && !nightVision.isAmbient()) {
-            ally.removeEffect(MobEffects.NIGHT_VISION);
-         }
+         SongEffect.remove(ally, session.effects, ally.getEffect(MobEffects.NIGHT_VISION));
          updateSpellAttributes(ally, session.spellLevel, 0);
          return;
       }
@@ -436,35 +422,9 @@ public final class FairyLivingSongManager {
       if (amount > 0) instance.addTransientModifier(new AttributeModifier(id, amount, operation));
    }
 
-   private static void applyNightVision(ServerPlayer player, SongSession session) {
-      // 歌唱期间夜视固定为无限时长（HUD 显示 **:**），结束后统一取消。
-      MobEffectInstance current = player.getEffect(MobEffects.NIGHT_VISION);
-      if (current == null || !current.isInfiniteDuration() || current.getAmplifier() != 0) {
-         player.addEffect(new MobEffectInstance(MobEffects.NIGHT_VISION, MobEffectInstance.INFINITE_DURATION, 0, false, false, true));
-      }
-
-      session.nightVisionApplied = true;
-   }
-
-   /** 结束歌唱后取消无限夜视；玩家原本就有（或中途喝了夜视药水）的夜视按时长补回。 */
-   private static void removeNightVision(ServerPlayer player, SongSession session) {
-      if (!session.nightVisionApplied) {
-         return;
-      }
-
-      MobEffectInstance effect = player.getEffect(MobEffects.NIGHT_VISION);
-      if (effect == null || !effect.isInfiniteDuration() || effect.getAmplifier() != 0 || effect.isAmbient()) {
-         // 不是歌唱期间加上的那层无限夜视（比如中途喝了夜视药水），就不动它。
-         return;
-      }
-
-      player.removeEffect(MobEffects.NIGHT_VISION);
-      if (session.preExistingNightVision) {
-         int remaining = remainingNightVision(session.preExistingNightVisionDuration, session.level.getGameTime() - session.startTick);
-         if (remaining == MobEffectInstance.INFINITE_DURATION || remaining > 0) {
-            player.addEffect(new MobEffectInstance(MobEffects.NIGHT_VISION, remaining, 0, false, true, true));
-         }
-      }
+   private static void applyNightVision(LivingEntity target, SongSession session) {
+      SongEffect.grant(target, session.effects, new MobEffectInstance(MobEffects.NIGHT_VISION,
+         MobEffectInstance.INFINITE_DURATION, 0, false, false, true));
    }
 
    static int remainingNightVision(int duration, long elapsed) {
@@ -507,9 +467,7 @@ public final class FairyLivingSongManager {
       private final Set<UUID> buffedAllies = new HashSet<>();
       private int tick;
       private int appliedCount;
-      private boolean preExistingNightVision;
-      private int preExistingNightVisionDuration;
-      private boolean nightVisionApplied;
+      private final Object effects = new Object();
 
       private SongSession(ServerLevel level, long startTick, int spellLevel) {
          this.level = level;

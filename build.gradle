@@ -44,6 +44,8 @@ stagewright {
 }
 
 dependencies {
+    def jadeJar = providers.gradleProperty('jadeJar').orNull
+    compileOnly(jadeJar ? files(jadeJar) : 'maven.modrinth:jade:eYz2YBGT') // Jade 15.10.6
     def localMods = providers.gradleProperty('localModJars').orNull
     if (localMods) {
         implementation fileTree(localMods) { include '*.jar' }

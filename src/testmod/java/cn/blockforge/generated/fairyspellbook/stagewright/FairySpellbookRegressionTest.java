@@ -790,7 +790,7 @@ class FairySpellbookRegressionTest {
             var damage = level.damageSources().genericKill();
             assertTrue(yoru.hurt(damage, 1000));
             assertTrue(yoru.isAlive());
-            assertEquals(120.0F, yoru.getHealth());
+            assertEquals(60.0F, yoru.getHealth());
             var saved = new CompoundTag();
             yoru.saveWithoutId(saved);
             assertEquals(level.getGameTime() + 12_000, saved.getLong("YoruReviveReadyAt"));
@@ -810,6 +810,7 @@ class FairySpellbookRegressionTest {
 
             saved.putLong("YoruReviveReadyAt", level.getGameTime());
             yoru.load(saved);
+            level.setDayTime(13000);
             yoru.invulnerableTime = 0;
             assertTrue(yoru.hurt(damage, 1000));
             assertTrue(yoru.isAlive());
@@ -837,14 +838,14 @@ class FairySpellbookRegressionTest {
          var area = yoru.getBoundingBox().inflate(24);
          try {
             var state = yoru.getFairyState();
-            assertEquals(16, state.getSpellSlotCount());
-            assertEquals(14, state.getCombatSlotCount());
+            assertEquals(15, state.getSpellSlotCount());
+            assertEquals(13, state.getCombatSlotCount());
             String[] ids = {
                "irons_spellbooks:blood_step", "irons_spellbooks:blood_slash", "irons_spellbooks:acupuncture",
                "irons_spellbooks:blood_needles", "apprenticecodex:bloody_arrow", "elder_tales:penetrating_blood",
                "irons_spellbooks:fire_arrow",
                "discerning_the_eldritch:libras_judgement", "discerning_the_eldritch:soul_set_ablaze",
-               "apprenticecodex:higanbana", "discerning_the_eldritch:vein_ripper",
+               "discerning_the_eldritch:vein_ripper",
                "irons_spellbooks:heat_surge", "irons_spellbooks:abyssal_shroud",
                "irons_spellbooks:heartstop", "irons_spellbooks:heal", "irons_spellbooks:blessing_of_life"
             };
@@ -860,18 +861,27 @@ class FairySpellbookRegressionTest {
                }
             }
             assertEquals(FairyState.MODE_RANGED, state.getSlotMode(7));
-            assertEquals(FairyState.MODE_MELEE, state.getSlotMode(11));
-            assertEquals(FairyState.MODE_SELF_BUFF, state.getSlotMode(12));
+            assertEquals(FairyState.MODE_MELEE, state.getSlotMode(10));
+            assertEquals(FairyState.MODE_SELF_BUFF, state.getSlotMode(11));
             var rangedPool = List.of(FairyConfig.FEAST_POOL_RANGED.getDefault().split(","));
             assertTrue(rangedPool.contains("discerning_the_eldritch:zealous_harbinger"));
             assertFalse(rangedPool.contains("discerning_the_eldritch:zealous_executioner"));
-            assertEquals(FairyState.MODE_SELF_HEAL, state.getSlotMode(14));
-            assertEquals(FairyState.MODE_HEAL, state.getSlotMode(15));
+            assertEquals(FairyState.MODE_SELF_HEAL, state.getSlotMode(13));
+            assertEquals(FairyState.MODE_HEAL, state.getSlotMode(14));
             assertTrue(yoru.skipsSpellChant(true, FairyState.MODE_MELEE));
             assertTrue(yoru.skipsSpellChant(false, FairyState.MODE_HEAL));
             assertTrue(yoru.skipsSpellChant(false, FairyState.MODE_SELF_HEAL));
-            assertArrayEquals(new int[]{2, 3, 5}, yoru.getCustomMultiCastConfig(ids[1], 1));
-            assertArrayEquals(new int[]{2, 3, 5}, yoru.getCustomMultiCastConfig(ids[3], 1));
+            long dayTime = level.getDayTime();
+            try {
+               for (int i : new int[]{1, 3}) {
+                  level.setDayTime(12999);
+                  assertArrayEquals(new int[]{1, 1, 5}, yoru.getCustomMultiCastConfig(ids[i], 1));
+                  level.setDayTime(13000);
+                  assertArrayEquals(new int[]{2, 3, 5}, yoru.getCustomMultiCastConfig(ids[i], 1));
+               }
+            } finally {
+               level.setDayTime(dayTime);
+            }
             assertArrayEquals(new int[]{1, 2, 5}, yoru.getCustomMultiCastConfig(ids[0], 1));
 
             var bloodStep = FairySpellCaster.readScroll(state.getSpell(0));

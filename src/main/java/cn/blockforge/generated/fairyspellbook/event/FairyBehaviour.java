@@ -189,11 +189,18 @@ public final class FairyBehaviour {
                   }
 
                   LivingEntity target = fairy.resolveCombatTarget(level);
-                  if (target == null && owner != null) {
-                     target = pickTargetFromOwner(fairy, owner);
+                  if (owner != null) {
+                     target = assistOwner(fairy, owner, target);
                   }
-                  if (target == null && !state.isAutoAttackEnabled() && staggeredTick % GUARD_CHECK_INTERVAL == 0) {
-                     target = pickGuardThreat(fairy, owner);
+                  if (staggeredTick % GUARD_CHECK_INTERVAL == 0) {
+                     if (target == null && !state.isAutoAttackEnabled()) {
+                        target = pickGuardThreat(fairy, owner);
+                     } else if (target != null && owner != null && FairyHelper.isAttackableTarget(owner)
+                        && FairyAggro.inRange(fairy.distanceToSqr(owner)) && !fairy.hasLineOfSight(target)) {
+                        // 有可见的近身威胁才打断隔墙追击，否则保留绕行中的路线。
+                        LivingEntity threat = pickThreatNear(fairy, owner, true);
+                        if (threat != null) target = threat;
+                     }
                   }
 
                   if (target == null && state.isAutoAttackEnabled() && staggeredTick % AUTO_ATTACK_CHECK_INTERVAL == 0) {
@@ -313,26 +320,32 @@ public final class FairyBehaviour {
 
    @Nullable
    private static Player findTamingItemHolder(TamableFairyEntity fairy, ServerLevel level) {
+      // 每五刻错峰重选，仍逐刻校验双手、距离与存活并更新头部朝向。空结果也缓存。
+      if (!fairy.needsTemptationScan()) {
+         UUID id = fairy.getTemptingPlayer();
+         if (id == null) return null;
+         if (level.getEntity(id) instanceof Player player && isTempting(fairy, player)
+            && fairy.getBoundingBox().inflate(TAME_ITEM_LOOK_RANGE).intersects(player.getBoundingBox())) {
+            return player;
+         }
+      }
       Player best = null;
       double bestDistance = Double.MAX_VALUE;
-
       for (Player player : level.getEntitiesOfClass(Player.class, fairy.getBoundingBox().inflate(TAME_ITEM_LOOK_RANGE))) {
-         if (!player.isAlive() || player.isSpectator()) {
-            continue;
-         }
-
-         if (!fairy.isTemptingItemFor(player.getMainHandItem()) && !fairy.isTemptingItemFor(player.getOffhandItem())) {
-            continue;
-         }
-
+         if (!isTempting(fairy, player)) continue;
          double distance = fairy.distanceToSqr(player);
          if (distance < bestDistance) {
             bestDistance = distance;
             best = player;
          }
       }
-
+      fairy.cacheTemptingPlayer(best);
       return best;
+   }
+
+   private static boolean isTempting(TamableFairyEntity fairy, Player player) {
+      return player.isAlive() && !player.isSpectator()
+         && (fairy.isTemptingItemFor(player.getMainHandItem()) || fairy.isTemptingItemFor(player.getOffhandItem()));
    }
 
    /** 无主（被解雇）的妖精：平时自己游荡，被谁打了就把谁当目标还手。 */
@@ -502,14 +515,14 @@ public final class FairyBehaviour {
    @Nullable
    private static LivingEntity pickGuardThreat(TamableFairyEntity fairy, @Nullable Player owner) {
       if (owner != null && FairyHelper.isAttackableTarget(owner) && FairyAggro.inRange(fairy.distanceToSqr(owner))) {
-         LivingEntity threat = pickThreatNear(fairy, owner);
+         LivingEntity threat = pickThreatNear(fairy, owner, false);
          if (threat != null) return threat;
       }
-      return pickThreatNear(fairy, fairy);
+      return pickThreatNear(fairy, fairy, false);
    }
 
    @Nullable
-   private static LivingEntity pickThreatNear(TamableFairyEntity fairy, LivingEntity defended) {
+   private static LivingEntity pickThreatNear(TamableFairyEntity fairy, LivingEntity defended, boolean visibleOnly) {
       List<Mob> threats = fairy.level().getEntitiesOfClass(Mob.class, defended.getBoundingBox().inflate(GUARD_RANGE),
          mob -> mob != fairy && mob != defended && threatensNearby(mob, defended)
             && FairyAggro.inRange(fairy.distanceToSqr(mob)) && mob.canAttack(defended) && fairy.canAttack(mob)
@@ -517,7 +530,11 @@ public final class FairyBehaviour {
       // 主人优先，同一受威胁者取最近的敌人。若换目标事件被取消，继续尝试下一个。
       if (threats.size() > 1) threats.sort(Comparator.comparingDouble(defended::distanceToSqr));
       for (Mob threat : threats) {
-         if (fairy.respondToAttack(threat)) return threat;
+         if (visibleOnly && !fairy.hasLineOfSight(threat)) continue;
+         if (fairy.respondToAttack(threat)) {
+            fairy.getFairyState().getAggro().markGuardTarget(threat.getUUID());
+            return threat;
+         }
       }
       return null;
    }
@@ -530,27 +547,50 @@ public final class FairyBehaviour {
 
    private static boolean threatensNearby(Mob mob, LivingEntity defended) {
       if (defended.distanceToSqr(mob) > GUARD_RANGE * GUARD_RANGE) return false;
-      LivingEntity target = mob.getTarget();
-      if (target != null) return target == defended;
-      // 部分生物只通过 Brain 记录敌人。未注册该记忆的普通 Mob 不能直接调用 getMemory。
-      var brain = mob.getBrain();
-      return brain.hasMemoryValue(MemoryModuleType.ATTACK_TARGET)
-         && brain.getMemory(MemoryModuleType.ATTACK_TARGET).orElse(null) == defended;
+      return attackTarget(mob) == defended;
    }
 
    @Nullable
-   private static LivingEntity pickTargetFromOwner(TamableFairyEntity fairy, Player owner) {
+   private static LivingEntity attackTarget(Mob mob) {
+      LivingEntity target = mob.getTarget();
+      if (target != null) return target;
+      // 部分生物只通过 Brain 记录敌人。未注册该记忆的普通 Mob 不能直接调用 getMemory。
+      var brain = mob.getBrain();
+      return brain.hasMemoryValue(MemoryModuleType.ATTACK_TARGET)
+         ? brain.getMemory(MemoryModuleType.ATTACK_TARGET).orElse(null) : null;
+   }
+
+   public static boolean keepGuardTarget(TamableFairyEntity fairy, LivingEntity enemy) {
+      LivingEntity owner = fairy.getOwner();
+      LivingEntity victim = enemy instanceof Mob mob ? attackTarget(mob) : null;
+      // 十格只限制发现目标。绕障时距离可能暂时变远，仍然锁定主人或自己的敌人继续追击。
+      boolean threatening = victim == fairy || victim != null && victim == owner;
+      boolean engaged = owner != null && (
+         owner.getLastHurtMob() == enemy && FairyAggro.recentHit(owner.tickCount, owner.getLastHurtMobTimestamp())
+         || owner.getLastHurtByMob() == enemy && FairyAggro.recentHit(owner.tickCount, owner.getLastHurtByMobTimestamp()));
+      return fairy.getFairyState().getAggro().keepGuardTarget(enemy.getUUID(), threatening, engaged);
+   }
+
+   @Nullable
+   private static LivingEntity assistOwner(TamableFairyEntity fairy, Player owner, @Nullable LivingEntity current) {
+      FairyAggro aggro = fairy.getFairyState().getAggro();
       LivingEntity attacked = owner.getLastHurtMob();
-      if (attacked != null && FairyAggro.recentHit(owner.tickCount, owner.getLastHurtMobTimestamp())
-         && fairy.respondToAttack(attacked)) {
-         return attacked;
-      }
       LivingEntity attacker = owner.getLastHurtByMob();
-      if (attacker != null && FairyAggro.recentHit(owner.tickCount, owner.getLastHurtByMobTimestamp())
-         && fairy.respondToAttack(attacker)) {
-         return attacker;
+      int attackTick = owner.getLastHurtMobTimestamp();
+      int hurtTick = owner.getLastHurtByMobTimestamp();
+      // 先同时读完两条，再选更新的一条。同刻优先集火主人所选的敌人。
+      // 有目标时只有新交战才抢占，空闲时仍可接手记忆期内的战斗。
+      boolean attack = attacked != null && FairyAggro.recentHit(owner.tickCount, attackTick)
+         && (aggro.observeOwnerHit(owner.getId(), attacked.getId(), attackTick, false) || current == null);
+      boolean hurt = attacker != null && FairyAggro.recentHit(owner.tickCount, hurtTick)
+         && (aggro.observeOwnerHit(owner.getId(), attacker.getId(), hurtTick, true) || current == null);
+      if (hurt && (!attack || hurtTick > attackTick)) {
+         if (fairy.respondToAttack(attacker)) return attacker;
+         hurt = false;
       }
-      return null;
+      if (attack && fairy.respondToAttack(attacked)) return attacked;
+      if (hurt && fairy.respondToAttack(attacker)) return attacker;
+      return current;
    }
 
    private static void tryCast(TamableFairyEntity fairy, FairyState state, ServerLevel level, @Nullable Player owner, @Nullable LivingEntity combatTarget) {

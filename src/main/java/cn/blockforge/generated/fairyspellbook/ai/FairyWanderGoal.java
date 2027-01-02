@@ -4,6 +4,7 @@ import cn.blockforge.generated.fairyspellbook.data.FairyState;
 import cn.blockforge.generated.fairyspellbook.entity.TamableFairyEntity;
 import java.util.EnumSet;
 import javax.annotation.Nullable;
+import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.ai.goal.Goal;
 import net.minecraft.world.entity.ai.goal.Goal.Flag;
 import net.minecraft.world.entity.player.Player;
@@ -28,6 +29,14 @@ public class FairyWanderGoal extends Goal {
    private final TamableFairyEntity fairy;
    private final FairyFlightNavigator flight;
    private int cooldown;
+   private Vec3 detour;
+   private double detourSpeed;
+   private int detourDeadline;
+
+   @Override
+   public boolean requiresUpdateEveryTick() {
+      return true;
+   }
 
    public FairyWanderGoal(TamableFairyEntity fairy) {
       this.fairy = fairy;
@@ -75,12 +84,23 @@ public class FairyWanderGoal extends Goal {
    }
 
    public void stop() {
+      detour = null;
+      flight.reset();
       this.fairy.getNavigation().stop();
    }
 
    public void tick() {
       FairyState state = this.fairy.getFairyState();
       this.setHovering();
+      if (detour != null) {
+         if (fairy.isTame() && fairy.tickCount < detourDeadline && fairy.position().distanceToSqr(detour) > 0.04) {
+            flyDetour();
+            return;
+         }
+         detour = null;
+         flight.reset();
+         flight.move(Vec3.ZERO);
+      }
       Player nearOwner = this.followNearOwner();
       // 跟随模式下贴着主人漫游的飞行速度同样按妖精的跟随倍率。
       double followSpeedScale = nearOwner != null ? this.fairy.getFollowFlightSpeedMultiplier() : 1.0;
@@ -114,7 +134,8 @@ public class FairyWanderGoal extends Goal {
          } else if (this.cooldown > 0) {
             this.cooldown--;
          } else {
-            this.cooldown = 20 + this.fairy.getRandom().nextInt(36);
+            // 逐刻控制过门飞行，原来的随机目标每两刻更新一次。
+            this.cooldown = 2 * (20 + this.fairy.getRandom().nextInt(36));
             double angle = this.fairy.getRandom().nextDouble() * Math.PI * 2.0;
             double distance = Math.sqrt(this.fairy.getRandom().nextDouble()) * radius;
             double x = center.x + Math.cos(angle) * distance;
@@ -134,7 +155,21 @@ public class FairyWanderGoal extends Goal {
    }
 
    private void moveTo(double x, double y, double z, double speed) {
-      this.fairy.getNavigation().moveTo(x, y, z, speed);
+      Vec3 point = new Vec3(x, y, z);
+      if (fairy.isTame() && !flight.direct(point)) {
+         // 游荡中心上方一格可能贴到低矮天花板。仅在直线受阻时交给立体寻路。
+         Vec3 low = point.add(0, -0.75, 0);
+         detour = !flight.fits(point) && flight.fits(low) ? low : point;
+         detourSpeed = Math.min(0.8, speed * fairy.getAttributeValue(Attributes.FLYING_SPEED));
+         detourDeadline = fairy.tickCount + 160;
+         flyDetour();
+      } else {
+         this.fairy.getNavigation().moveTo(x, y, z, speed);
+      }
+   }
+
+   private void flyDetour() {
+      flight.move(flight.velocity(detour, detourSpeed));
    }
 
    private boolean canGoTo(double x, double y, double z) {

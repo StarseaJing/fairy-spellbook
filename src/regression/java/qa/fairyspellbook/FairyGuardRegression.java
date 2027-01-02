@@ -8,6 +8,8 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.Mob;
@@ -130,6 +132,13 @@ final class FairyGuardRegression {
          add(level, spawned, pet, center.add(6, 0, 0));
          add(level, spawned, mob, center.add(10.01, 0, 0));
 
+         owner.setItemInHand(InteractionHand.OFF_HAND, new ItemStack(FairySpellbook.ARCANE_CANDY.get()));
+         observe(level, pet);
+         check(owner.getUUID().equals(fairy.getTemptingPlayer()), "Missing off-hand temptation");
+         owner.setItemInHand(InteractionHand.OFF_HAND, ItemStack.EMPTY);
+         observe(level, pet);
+         check(fairy.getTemptingPlayer() == null, "Kept obsolete item holder");
+
          mob.setTarget(owner);
          observe(level, pet);
          check(pet.getTarget() == null, "Attacker outside owner's 10 blocks was near fairy");
@@ -149,7 +158,21 @@ final class FairyGuardRegression {
          mob.setPos(center.add(-10, 0, 0));
          observe(level, pet);
          check(pet.getTarget() == mob, "Failed to defend owner at exactly 10 blocks");
-         fairy.clearTarget();
+         mob.setPos(center.add(-16, 0, 0));
+         for (int i = 0; i < 12; i++) observe(level, pet);
+         check(pet.getTarget() == mob, "Lost a still-hostile target while pursuing beyond ten blocks");
+         mob.setTarget(null);
+         for (int i = 0; i < 6; i++) observe(level, pet);
+         check(pet.getTarget() == mob, "Dropped a guard target on brief interruption");
+         mob.setTarget(pet);
+         observe(level, pet);
+         mob.setTarget(null);
+         for (int i = 0; i < 6; i++) observe(level, pet);
+         check(pet.getTarget() == mob, "Renewed intent did not restart the grace interval");
+         for (int i = 0; i < 5; i++) observe(level, pet);
+         check(pet.getTarget() == null, "Non-hostile guard target persisted indefinitely");
+         System.out.println("FAIRY_INTENT_PASS: offhand, cache invalidation, continuing pursuit, brief and sustained disengagement");
+         mob.setTarget(owner);
          mob.setPos(center.add(28, 0, 0));
          observe(level, pet);
          check(pet.getTarget() == null, "Long-range threat preempted");

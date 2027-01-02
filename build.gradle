@@ -12,6 +12,7 @@ minecraft { mappings channel: 'parchment', version: '2023.08.20-1.20.1' }
 
 repositories {
     mavenCentral()
+    maven { url = 'https://api.modrinth.com/maven'; content { includeGroup 'maven.modrinth' } }
     maven { url = 'https://repo.spongepowered.org/repository/maven-public/' }
     maven { url = 'https://maven.tterrag.com/' }
     maven {
@@ -29,6 +30,7 @@ repositories {
 
 dependencies {
     minecraft "net.minecraftforge:forge:${minecraft_version}-${forge_version}"
+    compileOnly fg.deobf('maven.modrinth:jade:Fsg63VLw') // Jade 11.13.4
     compileOnly fg.deobf('curse.maven:touhou-little-maid-355044:8061847')
     compileOnly fg.deobf('curse.maven:irons-spells-n-spellbooks-855414:8680180')
     compileOnly fg.deobf('curse.maven:irons-lib-1492763:8364892')

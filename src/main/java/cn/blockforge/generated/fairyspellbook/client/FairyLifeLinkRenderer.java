@@ -4,6 +4,7 @@ import cn.blockforge.generated.fairyspellbook.FairySpellbook;
 import cn.blockforge.generated.fairyspellbook.entity.TamableFairyEntity;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
+import java.lang.ref.WeakReference;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -14,6 +15,7 @@ import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.RenderType;
 import net.minecraft.util.Mth;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.client.event.RenderLevelStageEvent;
@@ -54,68 +56,82 @@ public final class FairyLifeLinkRenderer {
          return;
       }
 
-      List<TamableFairyEntity> fairies = level.getEntitiesOfClass(
-         TamableFairyEntity.class,
-         mc.player.getBoundingBox().inflate(SEARCH_RANGE),
-         fairy -> fairy.isAlive()
-            && fairy.isTame()
-            && fairy.getOwnerUUID() != null
-            && fairy.hasEffect(FairySpellbook.LIFE_LINK_EFFECT.get())
-      );
-      if (fairies.size() < 2) {
-         return;
+      long tick = level.getGameTime();
+      if (cachedLevel.get() != level || tick != cachedTick || mc.player.getId() != cachedPlayer) {
+         cachedLevel = new WeakReference<>(level);
+         cachedTick = tick;
+         cachedPlayer = mc.player.getId();
+         rebuild(level, mc.player.getBoundingBox().inflate(SEARCH_RANGE));
       }
-
-      Map<UUID, List<TamableFairyEntity>> byOwner = new HashMap<>();
-      for (TamableFairyEntity fairy : fairies) {
-         byOwner.computeIfAbsent(fairy.getOwnerUUID(), key -> new ArrayList<>()).add(fairy);
-      }
+      if (links.isEmpty()) return;
 
       float partialTick = event.getPartialTick();
       Vec3 camera = event.getCamera().getPosition();
-      float time = (level.getGameTime() + partialTick) * 0.08F;
-
-      List<Vec3[]> links = new ArrayList<>();
-      List<Float> phases = new ArrayList<>();
-      for (List<TamableFairyEntity> group : byOwner.values()) {
-         if (group.size() < 2) {
-            continue;
+      float time = (tick + partialTick) * 0.08F;
+      // 端点每帧只插值一次，保留 40 格裁剪与原来的动态纹理相位。
+      for (Endpoint endpoint : endpoints) {
+         endpoint.position = null;
+         if (level.getEntity(endpoint.id) instanceof TamableFairyEntity fairy && fairy.isAlive()
+            && fairy.isTame() && endpoint.owner.equals(fairy.getOwnerUUID()) && fairy.hasEffect(FairySpellbook.LIFE_LINK_EFFECT.get())) {
+            endpoint.position = fairy.getPosition(partialTick).add(0, fairy.getBbHeight() * 0.55, 0);
          }
-
-         for (int i = 0; i < group.size(); i++) {
-            TamableFairyEntity a = group.get(i);
-            Vec3 posA = a.getPosition(partialTick).add(0.0, a.getBbHeight() * 0.55, 0.0);
-            for (int j = i + 1; j < group.size(); j++) {
-               TamableFairyEntity b = group.get(j);
-               Vec3 posB = b.getPosition(partialTick).add(0.0, b.getBbHeight() * 0.55, 0.0);
-               double distance = posA.distanceTo(posB);
-               if (distance < 0.05 || distance > MAX_LINK_DISTANCE) {
-                  continue;
-               }
-
-               links.add(new Vec3[]{posA, posB});
-               phases.add((float)((a.getId() * 31 + b.getId() * 17) % 360) * 0.01745F);
-            }
-         }
-      }
-
-      if (links.isEmpty()) {
-         return;
       }
 
       MultiBufferSource.BufferSource bufferSource = mc.renderBuffers().bufferSource();
-      VertexConsumer consumer = bufferSource.getBuffer(RenderType.debugQuads());
+      VertexConsumer consumer = null;
       PoseStack poseStack = event.getPoseStack();
-      poseStack.pushPose();
-      poseStack.translate(-camera.x, -camera.y, -camera.z);
-      Matrix4f matrix = poseStack.last().pose();
-
-      for (int i = 0; i < links.size(); i++) {
-         drawRibbon(consumer, matrix, links.get(i)[0], links.get(i)[1], camera, time, phases.get(i));
+      for (Link link : links) {
+         Vec3 a = link.from.position;
+         Vec3 b = link.to.position;
+         if (a == null || b == null || a.distanceToSqr(b) > MAX_LINK_DISTANCE * MAX_LINK_DISTANCE) continue;
+         if (consumer == null) {
+            consumer = bufferSource.getBuffer(RenderType.debugQuads());
+            poseStack.pushPose();
+            poseStack.translate(-camera.x, -camera.y, -camera.z);
+         }
+         drawRibbon(consumer, poseStack.last().pose(), a, b, camera, time, link.phase);
       }
+      if (consumer != null) {
+         poseStack.popPose();
+         bufferSource.endBatch(RenderType.debugQuads());
+      }
+   }
 
-      poseStack.popPose();
-      bufferSource.endBatch(RenderType.debugQuads());
+   // 不持有世界或实体强引用，换维度、断开连接后也不会保留旧世界。
+   private static WeakReference<ClientLevel> cachedLevel = new WeakReference<>(null);
+   private static long cachedTick;
+   private static int cachedPlayer;
+   private static final List<Link> links = new ArrayList<>();
+   private static final List<Endpoint> endpoints = new ArrayList<>();
+
+   private static final class Endpoint {
+      final int id;
+      final UUID owner;
+      Vec3 position;
+      Endpoint(TamableFairyEntity fairy) {
+         id = fairy.getId();
+         owner = fairy.getOwnerUUID();
+      }
+   }
+
+   private record Link(Endpoint from, Endpoint to, float phase) {}
+
+   private static void rebuild(ClientLevel level, AABB area) {
+      links.clear();
+      endpoints.clear();
+      List<TamableFairyEntity> fairies = level.getEntitiesOfClass(TamableFairyEntity.class, area,
+         fairy -> fairy.isAlive() && fairy.isTame() && fairy.getOwnerUUID() != null && fairy.hasEffect(FairySpellbook.LIFE_LINK_EFFECT.get()));
+      if (fairies.size() < 2) return;
+      Map<UUID, List<Endpoint>> groups = new HashMap<>();
+      for (TamableFairyEntity fairy : fairies) {
+         Endpoint b = new Endpoint(fairy);
+         List<Endpoint> group = groups.computeIfAbsent(b.owner, key -> new ArrayList<>());
+         for (Endpoint a : group) {
+            links.add(new Link(a, b, ((a.id * 31 + b.id * 17) % 360) * 0.01745F));
+         }
+         group.add(b);
+         endpoints.add(b);
+      }
    }
 
    /** 画一条从 from 到 to 的波浪形半透明绿色光带，沿途稍微扭转、两端淡出。 */

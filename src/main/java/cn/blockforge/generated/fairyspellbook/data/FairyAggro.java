@@ -14,12 +14,28 @@ public final class FairyAggro {
    public static final int MEMORY_TICKS = 200;
    private static final int MAX_TARGETS = 4;
    private final Deque<Threat> threats = new ArrayDeque<>();
+   // 原版的两条战斗记录会保留多刻。每只妖精独立消费，不改玩家的数据，也不保存实体引用。
+   private OwnerHit outgoing;
+   private OwnerHit incoming;
+
+   private record OwnerHit(int owner, int target, int tick) {}
+
+   public boolean observeOwnerHit(int owner, int target, int tick, boolean received) {
+      OwnerHit previous = received ? incoming : outgoing;
+      if (previous != null && previous.owner == owner && previous.target == target && previous.tick == tick) return false;
+      OwnerHit hit = new OwnerHit(owner, target, tick);
+      if (received) incoming = hit;
+      else outgoing = hit;
+      return true;
+   }
 
    private static final class Threat {
       final UUID id;
       long until;
       // 反击、协助主人或外部明确指定的目标均可在关闭主动攻击后保留。
       boolean reactive;
+      boolean intentOnly;
+      int idleTicks;
 
       Threat(UUID id, long until, boolean reactive) {
          this.id = id;
@@ -45,14 +61,49 @@ public final class FairyAggro {
    public void remember(UUID id, long now, boolean reactive) {
       Threat current = threats.peekFirst();
       if (current != null && current.id.equals(id)) {
+         if (reactive) current.intentOnly = false;
          current.reactive = reactive || (current.reactive && now <= current.until);
          current.until = now + MEMORY_TICKS;
          return;
       }
       boolean wasReactive = isReactive(id, now);
+      boolean wasGuard = !reactive && wasReactive && isGuardTarget(id);
       forget(id);
       if (threats.size() == MAX_TARGETS) threats.removeLast();
-      threats.addFirst(new Threat(id, now + MEMORY_TICKS, reactive || wasReactive));
+      Threat threat = new Threat(id, now + MEMORY_TICKS, reactive || wasReactive);
+      threat.intentOnly = wasGuard;
+      threats.addFirst(threat);
+   }
+
+   /** 只有主动识别攻击意图时标记，受击、主人出手或明确指定目标后沿用原反击规则。 */
+   public void markGuardTarget(UUID id) {
+      Threat current = threats.peekFirst();
+      if (current != null && current.reactive && current.id.equals(id)) {
+         current.intentOnly = true;
+         current.idleTicks = 0;
+      }
+   }
+
+   public boolean isGuardTarget(UUID id) {
+      Threat current = threats.peekFirst();
+      if (current != null && current.id.equals(id)) return current.intentOnly;
+      for (Threat threat : threats) {
+         if (threat.id.equals(id)) return threat.intentOnly;
+      }
+      return false;
+   }
+
+   /** 允许怪物短暂清空目标或在主人与妖精间切换，连续两秒失去意图后才释放。 */
+   public boolean keepGuardTarget(UUID id, boolean threatening, boolean engaged) {
+      Threat current = threats.peekFirst();
+      if (current == null || !current.id.equals(id) || !current.intentOnly) return true;
+      if (engaged) current.intentOnly = false;
+      if (threatening || engaged) current.idleTicks = 0;
+      else if (++current.idleTicks >= 40) {
+         threats.removeFirst();
+         return false;
+      }
+      return true;
    }
 
    public boolean isReactive(UUID id, long now) {
@@ -88,6 +139,7 @@ public final class FairyAggro {
    }
 
    public void clear() {
+      outgoing = incoming = null;
       threats.clear();
    }
 
@@ -98,6 +150,7 @@ public final class FairyAggro {
          tag.putString("AggroTarget", current.id.toString());
          tag.putLong("AggroTargetUntil", current.until);
          tag.putBoolean("AggroReactive", current.reactive);
+         tag.putBoolean("AggroIntentOnly", current.intentOnly);
       }
    }
 
@@ -107,7 +160,9 @@ public final class FairyAggro {
       boolean reactive = tag.getBoolean("AggroReactive");
       if (!autoAttack && !reactive) return;
       try {
-         threats.addFirst(new Threat(UUID.fromString(tag.getString("AggroTarget")), tag.getLong("AggroTargetUntil"), reactive));
+         Threat threat = new Threat(UUID.fromString(tag.getString("AggroTarget")), tag.getLong("AggroTargetUntil"), reactive);
+         threat.intentOnly = reactive && tag.getBoolean("AggroIntentOnly");
+         threats.addFirst(threat);
       } catch (IllegalArgumentException ignored) {
          // 损坏的 UUID 不应阻止妖精读档。
       }

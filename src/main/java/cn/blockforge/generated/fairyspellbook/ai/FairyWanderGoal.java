@@ -26,10 +26,12 @@ public class FairyWanderGoal extends Goal {
    /** 跟随模式在主人身边时上下飞的幅度（格），比自由游荡小得多。 */
    private static final double FOLLOW_Y_AMPLITUDE = 0.5;
    private final TamableFairyEntity fairy;
+   private final FairyFlightNavigator flight;
    private int cooldown;
 
    public FairyWanderGoal(TamableFairyEntity fairy) {
       this.fairy = fairy;
+      this.flight = new FairyFlightNavigator(fairy);
       this.setFlags(EnumSet.of(Flag.MOVE));
    }
 
@@ -98,17 +100,17 @@ public class FairyWanderGoal extends Goal {
       }
 
       if (center != null) {
-         double hoverHeight = nearOwner != null ? FOLLOW_HOVER_HEIGHT : 1.0;
+         Vec3 home = nearOwner != null ? flight.anchor(nearOwner, FOLLOW_HOVER_HEIGHT) : center.add(0, 1, 0);
          if (nearOwner != null && Math.abs(this.fairy.getY() - nearOwner.getY()) > FOLLOW_MAX_Y_DIFF) {
             // 跟随状态且非战斗：高度差超过 1 格就先飞回主人身边的高度附近。
             this.cooldown = 0;
-            this.moveTo(center.x, center.y + hoverHeight, center.z, RETURN_SPEED * followSpeedScale);
+            this.moveTo(home.x, home.y, home.z, RETURN_SPEED * followSpeedScale);
             return;
          }
 
          if (this.fairy.position().distanceTo(center) > radius + 1.0) {
             this.cooldown = 0;
-            this.moveTo(center.x, center.y + hoverHeight, center.z, RETURN_SPEED * followSpeedScale);
+            this.moveTo(home.x, home.y, home.z, RETURN_SPEED * followSpeedScale);
          } else if (this.cooldown > 0) {
             this.cooldown--;
          } else {
@@ -118,12 +120,14 @@ public class FairyWanderGoal extends Goal {
             double x = center.x + Math.cos(angle) * distance;
             double z = center.z + Math.sin(angle) * distance;
             double y = nearOwner != null
-               ? center.y + hoverHeight + (this.fairy.getRandom().nextDouble() - 0.5) * FOLLOW_Y_AMPLITUDE
-               : center.y + hoverHeight + (this.fairy.getRandom().nextDouble() - 0.5) * 3.0;
-            if (this.canGoTo(x, y, z)) {
+               ? home.y + (this.fairy.getRandom().nextDouble() - 0.5) * FOLLOW_Y_AMPLITUDE
+               : home.y + (this.fairy.getRandom().nextDouble() - 0.5) * 3.0;
+            Vec3 point = new Vec3(x, y, z);
+            // 近身游荡不能挑到墙的另一边，否则会在游荡和跟随之间来回切换。
+            if (nearOwner == null ? this.canGoTo(x, y, z) : flight.direct(point) && flight.clear(home, point)) {
                this.moveTo(x, y, z, WANDER_SPEED * followSpeedScale);
             } else {
-               this.moveTo(center.x, center.y + hoverHeight, center.z, RETURN_SPEED * followSpeedScale);
+               this.moveTo(home.x, home.y, home.z, RETURN_SPEED * followSpeedScale);
             }
          }
       }

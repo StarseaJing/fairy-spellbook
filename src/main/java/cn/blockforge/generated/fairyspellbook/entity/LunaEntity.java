@@ -10,7 +10,7 @@ public final class LunaEntity extends SpecialFairyEntity {
    private static final String ELDRITCH_BLAST = "irons_spellbooks:eldritch_blast";
    private static final String HEAL_SPELL = "irons_spellbooks:heal";
    private static final List<String> RANGED = List.of(
-      "apprenticecodex:lightning_arrow", ELDRITCH_BLAST, "irons_spellbooks:teleport",
+      "irons_spellbooks:magic_arrow", ELDRITCH_BLAST, "irons_spellbooks:teleport",
       "irons_spellbooks:blood_step", "irons_spellbooks:lightning_bolt", "peyroscythe:black_fireball",
       "irons_spellbooks:counterspell"
    );
@@ -25,7 +25,7 @@ public final class LunaEntity extends SpecialFairyEntity {
 
    public LunaEntity(EntityType<? extends TamableAnimal> type, Level level) {
       super(type, level);
-      this.initializeLoadout(true, RANGED, MELEE, SELF_BUFF, SELF_HEAL, HEAL);
+      this.initializeLoadout(false, RANGED, MELEE, SELF_BUFF, SELF_HEAL, HEAL);
    }
 
    @Override
@@ -36,7 +36,7 @@ public final class LunaEntity extends SpecialFairyEntity {
    @Override
    public void readAdditionalSaveData(CompoundTag tag) {
       super.readAdditionalSaveData(tag);
-      this.initializeLoadout(true, RANGED, MELEE, SELF_BUFF, SELF_HEAL, HEAL);
+      this.initializeLoadout(false, RANGED, MELEE, SELF_BUFF, SELF_HEAL, HEAL);
    }
 
    @Override

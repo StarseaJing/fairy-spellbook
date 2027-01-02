@@ -62,7 +62,7 @@ public class FairyFollowOwnerGoal extends Goal {
          return false;
       }
       return !(fairy.getOwner() instanceof Player owner) || !isOwnerAvailable(owner)
-         || fairy.distanceTo(owner) > range || !flight.direct(flight.anchor(owner, FOLLOW_HEIGHT));
+         || fairy.distanceTo(owner) > range || fairy.doorPassage().crossing(fairy) || !flight.direct(flight.anchor(owner, FOLLOW_HEIGHT));
    }
 
    private boolean isOwnerAvailable(Player owner) {
@@ -91,7 +91,7 @@ public class FairyFollowOwnerGoal extends Goal {
          return;
       }
       Vec3 destination = flight.anchor(owner, FOLLOW_HEIGHT);
-      if (distance <= followDistance() - 0.5 && flight.direct(destination)) {
+      if (distance <= followDistance() - 0.5 && !fairy.doorPassage().crossing(fairy) && flight.direct(destination)) {
          stop();
          return;
       }

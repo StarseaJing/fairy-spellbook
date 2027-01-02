@@ -24,6 +24,7 @@ public class FairyOrbitGoal extends Goal {
    private static final double ORBIT_BOB = 0.4;
    private static final long COLLISION_FLIP_GUARD = 5L;
    private static final int[] RING_OFFSETS = {0, 1, -1, 2, -2};
+   private static final int[] APPROACH_OFFSETS = {0, 1, -1, 2, -2, 3, -3, 4};
    private final TamableFairyEntity fairy;
    private final FairyFlightNavigator flight;
    private Vec3 retreatPoint;
@@ -94,9 +95,9 @@ public class FairyOrbitGoal extends Goal {
          if (stance == FairyState.STANCE_RETREAT) {
             if (flyAway(target, dashSpeed())) state.setStance(FairyState.STANCE_ORBIT, 0L);
          } else if (stance == FairyState.STANCE_DASH) {
-            if (distance <= DASH_STOP_DISTANCE && fairy.hasLineOfSight(target)) stopMoving();
+            if (distance <= DASH_STOP_DISTANCE && !fairy.doorPassage().crossing(fairy) && fairy.hasLineOfSight(target)) stopMoving();
             else approach(target, dashSpeed());
-         } else if (flight.roundingEdge() || !fairy.hasLineOfSight(target)) {
+         } else if (flight.roundingEdge() || fairy.doorPassage().crossing(fairy) || !fairy.hasLineOfSight(target)) {
             // 隔墙时环绕点可能就在墙的这一面。先绕向敌人，重新看见后才恢复环绕。
             approach(target, orbitSpeed());
          } else {
@@ -152,7 +153,20 @@ public class FairyOrbitGoal extends Goal {
    }
 
    private void approach(LivingEntity target, double speed) {
-      steer(flight.anchor(target, Math.min(1.0, target.getBbHeight() * 0.5)), speed);
+      double height = Math.min(1.0, target.getBbHeight() * 0.5);
+      Vec3 destination = flight.anchor(target, height);
+      if (destination.equals(target.position()) && !flight.fits(destination)) {
+         // 实体碰撞可能让目标中心不可达。在包围盒外选能容纳妖精且看得见目标的近战位置。
+         Vec3 offset = fairy.position().subtract(target.position());
+         double angle = Math.atan2(offset.z, offset.x);
+         double radius = Math.sqrt(2.0) * (target.getBbWidth() + fairy.getBbWidth()) * 0.5 + 0.15;
+         destination = findRingPoint(target, radius, angle, target.getY() + height, true, APPROACH_OFFSETS);
+         if (destination == null) {
+            stopMoving();
+            return;
+         }
+      }
+      steer(destination, speed);
    }
 
    private void keepDistance(LivingEntity target, double speed) {
@@ -222,10 +236,14 @@ public class FairyOrbitGoal extends Goal {
    }
 
    private Vec3 findRingPoint(LivingEntity target, double radius, double angle, double y, boolean needSight) {
+      return findRingPoint(target, radius, angle, y, needSight, RING_OFFSETS);
+   }
+
+   private Vec3 findRingPoint(LivingEntity target, double radius, double angle, double y, boolean needSight, int[] offsets) {
       // 先在期望方向试上、下方，再向两侧换位。后撤时不跨过敌人。
       Vec3 detour = null;
       double[] heights = {y, target.getY(), y + 1.5, y - 1.5};
-      for (int side : RING_OFFSETS) {
+      for (int side : offsets) {
          double a = angle + side * orbitDirection * Math.PI / 4;
          for (double height : heights) {
             Vec3 point = ring(target, radius, a, height);

@@ -24,6 +24,7 @@ final class FairyFlightNavigator {
    private Vec3 detourOwner;
    private int detourDeadline;
    private boolean viaEdge;
+   private boolean doorAhead;
 
    FairyFlightNavigator(TamableFairyEntity fairy) {
       this.fairy = fairy;
@@ -70,6 +71,14 @@ final class FairyFlightNavigator {
     * 不以方块是否为空气判定，栅栏、楼梯、活板门和模组方块均走游戏的碰撞形状。
     */
    boolean clear(Vec3 from, Vec3 to) {
+      return clear(from, to, false);
+   }
+
+   private boolean route(Vec3 from, Vec3 to) {
+      return clear(from, to, true);
+   }
+
+   private boolean clear(Vec3 from, Vec3 to, boolean allowDoors) {
       Vec3 delta = to.subtract(from);
       int axes = (delta.x == 0 ? 0 : 1) + (delta.y == 0 ? 0 : 1) + (delta.z == 0 ? 0 : 1);
       double longest = Math.max(Math.abs(delta.y), Math.max(Math.abs(delta.x), Math.abs(delta.z)));
@@ -77,18 +86,21 @@ final class FairyFlightNavigator {
       Vec3 step = delta.scale(1.0 / count);
       AABB sweep = fairy.getBoundingBox().move(from.subtract(fairy.position())).expandTowards(step);
       for (int i = 0; i < count; i++) {
-         if (!free(sweep)) return false;
+         if (!insideWorld(sweep) || !(allowDoors ? FairyDoorPassage.passable(fairy, sweep) : fairy.level().noCollision(fairy, sweep))) return false;
          sweep = sweep.move(step);
       }
       return true;
    }
 
    private boolean free(AABB box) {
+      return insideWorld(box) && fairy.level().noCollision(fairy, box);
+   }
+
+   private boolean insideWorld(AABB box) {
       Level level = fairy.level();
       return box.minY >= level.getMinBuildHeight() && box.maxY <= level.getMaxBuildHeight()
          && level.getWorldBorder().isWithinBounds(box)
-         && level.hasChunksAt(Mth.floor(box.minX), Mth.floor(box.minZ), Mth.floor(box.maxX), Mth.floor(box.maxZ))
-         && level.noCollision(fairy, box);
+         && level.hasChunksAt(Mth.floor(box.minX), Mth.floor(box.minZ), Mth.floor(box.maxX), Mth.floor(box.maxZ));
    }
 
    // 关门、活塞等可能使起点已与方块相交。只沿单轴向最近的空位挤出，
@@ -108,8 +120,11 @@ final class FairyFlightNavigator {
    }
 
    Vec3 velocity(Vec3 destination, double speed) {
+      doorAhead = false;
       Vec3 here = fairy.position();
-      if (!free(fairy.getBoundingBox())) return escapeOverlap(speed);
+      AABB body = fairy.getBoundingBox();
+      // 身处门洞时若门被关上，可在实际移动前重新打开，窄竖井中不必强行横移。
+      if (!insideWorld(body) || !FairyDoorPassage.passable(fairy, body)) return escapeOverlap(speed);
       if (previous != null && here.distanceToSqr(previous) < 1.0E-6) {
          if (++stalled >= 12) reset();
       } else {
@@ -127,12 +142,18 @@ final class FairyFlightNavigator {
       if (length < 1.0E-5 || speed <= 0) return Vec3.ZERO;
       Vec3 step = delta.scale(Math.min(speed, length) / length);
       // 原版实体按轴依次移动。高速冲刺即使斜线畅通，单刻扫过的整个盒子也必须能通过。
-      while (!free(fairy.getBoundingBox().expandTowards(step))) {
+      AABB sweep = fairy.getBoundingBox().expandTowards(step);
+      while (!free(sweep)) {
+         if (insideWorld(sweep) && FairyDoorPassage.passable(fairy, sweep)) {
+            doorAhead = true;
+            break;
+         }
          if (step.lengthSqr() < 1.0E-5) {
             reset();
             return Vec3.ZERO;
          }
          step = step.scale(0.5);
+         sweep = fairy.getBoundingBox().expandTowards(step);
       }
       return step;
    }
@@ -140,7 +161,7 @@ final class FairyFlightNavigator {
    private Vec3 waypoint(Vec3 here, Vec3 destination) {
       int now = fairy.tickCount;
       // 门打开、墙拆除或目标重新进入直达范围时，立即结束绕行。
-      if (clear(here, destination)) {
+      if (route(here, destination)) {
          clearPath();
          return destination;
       }
@@ -155,14 +176,14 @@ final class FairyFlightNavigator {
       if (now < retryAt) return here;
 
       while (index < path.size() && here.distanceToSqr(path.get(index)) < 1.0E-6) index++;
-      if (index < path.size() && !clear(here, path.get(index))) reset();
+      if (index < path.size() && !route(here, path.get(index))) reset();
       if (index >= path.size()) {
          if (search == null) {
             plannedFor = destination;
             refreshAt = now + 10;
             search = new FlightPathfinder(here, destination);
          }
-         List<Vec3> result = search.advance(this::clear);
+         List<Vec3> result = search.advance(this::route);
          if (result == null) return here;
          viaEdge = search.viaEdge();
          if (viaEdge && fairy.getOwner() != null) {
@@ -176,7 +197,7 @@ final class FairyFlightNavigator {
             retryAt = now + 16 + (fairy.getId() & 7);
             return here;
          }
-         if (!clear(here, path.get(0))) {
+         if (!route(here, path.get(0))) {
             reset();
             return here;
          }
@@ -184,7 +205,7 @@ final class FairyFlightNavigator {
 
       // 在可通行范围内跳过格点，保留真正需要转弯的路标。
       for (int next = Math.min(path.size() - 1, index + 6); !viaEdge && next > index; next--) {
-         if (clear(here, path.get(next))) {
+         if (route(here, path.get(next))) {
             index = next;
             break;
          }
@@ -194,6 +215,13 @@ final class FairyFlightNavigator {
 
    /** 每刻只让一个控制器写入移动速度，避免原版飞行导航把妖精再推回墙上。 */
    void move(Vec3 velocity) {
+      // 跟随时先转身再移动，只有真正写入本刻速度时才打开门。
+      if (doorAhead && velocity.lengthSqr() > 0.0
+         && !fairy.doorPassage().openForStep(fairy, fairy.getBoundingBox().expandTowards(velocity))) {
+         reset();
+         velocity = Vec3.ZERO;
+      }
+      doorAhead = false;
       if (fairy.getNavigation().isInProgress()) fairy.getNavigation().stop();
       fairy.getMoveControl().setWantedPosition(fairy.getX(), fairy.getY(), fairy.getZ(), 0);
       fairy.setSpeed(0);

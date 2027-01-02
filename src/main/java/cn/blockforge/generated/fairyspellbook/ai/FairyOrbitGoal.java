@@ -6,12 +6,15 @@ import cn.blockforge.generated.fairyspellbook.config.FairyConfig;
 import cn.blockforge.generated.fairyspellbook.data.FairyState;
 import cn.blockforge.generated.fairyspellbook.entity.CirnoEntity;
 import cn.blockforge.generated.fairyspellbook.entity.TamableFairyEntity;
+import cn.blockforge.generated.fairyspellbook.event.FairyBehaviour;
 import java.util.EnumSet;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.ai.goal.Goal;
 import net.minecraft.world.entity.ai.goal.Goal.Flag;
-import net.minecraft.world.phys.AABB;
+import net.minecraft.world.level.ClipContext;
+import net.minecraft.world.phys.HitResult;
+import net.minecraft.world.phys.Vec3;
 
 public class FairyOrbitGoal extends Goal {
    private static final double NATIVE_ATTACK_RANGE = 6.0;
@@ -20,15 +23,27 @@ public class FairyOrbitGoal extends Goal {
    private static final int RANGED_ATTACK_TICKS = 20;
    private static final double ORBIT_BOB = 0.4;
    private static final long COLLISION_FLIP_GUARD = 5L;
+   private static final int[] RING_OFFSETS = {0, 1, -1, 2, -2};
    private final TamableFairyEntity fairy;
+   private final FairyFlightNavigator flight;
+   private Vec3 retreatPoint;
+   private int lastTarget = -1;
+   private int lastStance = -1;
    private int inRangeTicks;
+   private int nextBarrageAt;
    private int orbitDirection = 1;
    private long orbitFlipAt;
    private long lastFlipAt;
 
    public FairyOrbitGoal(TamableFairyEntity fairy) {
       this.fairy = fairy;
+      this.flight = new FairyFlightNavigator(fairy);
       this.setFlags(EnumSet.of(Flag.MOVE, Flag.TARGET, Flag.LOOK));
+   }
+
+   @Override
+   public boolean requiresUpdateEveryTick() {
+      return true;
    }
 
    public boolean canUse() {
@@ -50,6 +65,7 @@ public class FairyOrbitGoal extends Goal {
 
    public void stop() {
       this.inRangeTicks = 0;
+      this.retreatPoint = null;
       this.stopMoving();
    }
 
@@ -62,27 +78,41 @@ public class FairyOrbitGoal extends Goal {
          this.faceTarget(target);
          this.fairy.getLookControl().setLookAt(target, 30.0F, 30.0F);
          double distance = (double)this.fairy.distanceTo(target);
-         if (!(this.fairy instanceof CirnoEntity cirno && cirno.isChantingPerfectFreeze())) {
+         // 旧目标每两刻运行一次，避障需要逐刻更新，弹幕仍保持原来的节奏。
+         if (((fairy.tickCount + fairy.getId()) & 1) == 0
+            && !(fairy instanceof CirnoEntity cirno && cirno.isChantingPerfectFreeze())) {
             this.tryNativeAttack(target, distance);
          }
-         if (state.getStance(now) == 1) {
-            this.flyToward(target, dashSpeed());
-         } else if (state.getStance(now) == 2) {
-            if (this.flyAway(target, dashSpeed())) {
-               state.setStance(0, 0L);
-            }
-         } else {
-            this.keepDistance(target, orbitSpeed());
+         int stance = state.getStance(now);
+         if (target.getId() != lastTarget || stance != lastStance) {
+            if (target.getId() != lastTarget || stance == FairyState.STANCE_RETREAT
+               || lastStance == FairyState.STANCE_RETREAT || !flight.roundingEdge()) flight.reset();
+            retreatPoint = null;
+            lastTarget = target.getId();
+            lastStance = stance;
          }
+         if (stance == FairyState.STANCE_RETREAT) {
+            if (flyAway(target, dashSpeed())) state.setStance(FairyState.STANCE_ORBIT, 0L);
+         } else if (stance == FairyState.STANCE_DASH) {
+            if (distance <= DASH_STOP_DISTANCE && fairy.hasLineOfSight(target)) stopMoving();
+            else approach(target, dashSpeed());
+         } else if (flight.roundingEdge() || !fairy.hasLineOfSight(target)) {
+            // 隔墙时环绕点可能就在墙的这一面。先绕向敌人，重新看见后才恢复环绕。
+            approach(target, orbitSpeed());
+         } else {
+            keepDistance(target, orbitSpeed());
+         }
+      } else {
+         stopMoving();
       }
    }
 
    private static double orbitSpeed() {
-      return 0.16 * Math.max(0.1, (Double)FairyConfig.ORBIT_SPEED_MULTIPLIER.get());
+      return BASE_FLIGHT_SPEED * Math.max(0.1, (Double)FairyConfig.ORBIT_SPEED_MULTIPLIER.get());
    }
 
    private static double dashSpeed() {
-      return 0.16 * Math.max(0.1, (Double)FairyConfig.MELEE_DASH_SPEED_MULTIPLIER.get());
+      return BASE_FLIGHT_SPEED * Math.max(0.1, (Double)FairyConfig.MELEE_DASH_SPEED_MULTIPLIER.get());
    }
 
    private void tryNativeAttack(LivingEntity target, double distance) {
@@ -91,11 +121,14 @@ public class FairyOrbitGoal extends Goal {
          return;
       }
 
-      double attackRange = Math.max(6.0, (Double)FairyConfig.COMBAT_DISTANCE.get() + 1.0);
+      double attackRange = Math.max(NATIVE_ATTACK_RANGE, (Double)FairyConfig.COMBAT_DISTANCE.get() + 1.0);
       if (!(distance > attackRange) && this.fairy.hasLineOfSight(target)) {
          this.inRangeTicks++;
-         if (this.inRangeTicks > 20) {
-            this.inRangeTicks = 0;
+         // 护主或自卫时在射程内可立刻打出首发。换目标也不能绕过原有的弹幕间隔。
+         if (fairy.tickCount >= nextBarrageAt
+            && (inRangeTicks > RANGED_ATTACK_TICKS || FairyBehaviour.canPreemptThreat(fairy, target))) {
+            inRangeTicks = 0;
+            nextBarrageAt = fairy.tickCount + 2 * (RANGED_ATTACK_TICKS + 1);
 
             try {
                this.fairy.performRangedAttack(target, Math.max(0.0F, 1.0F - (float)(distance / attackRange)));
@@ -118,170 +151,99 @@ public class FairyOrbitGoal extends Goal {
       this.lastFlipAt = now;
    }
 
+   private void approach(LivingEntity target, double speed) {
+      steer(flight.anchor(target, Math.min(1.0, target.getBbHeight() * 0.5)), speed);
+   }
+
    private void keepDistance(LivingEntity target, double speed) {
-      long now = this.fairy.level().getGameTime();
-      if (now >= this.orbitFlipAt) {
-         this.flipOrbitDirection(now);
+      long now = fairy.level().getGameTime();
+      if (now >= orbitFlipAt) flipOrbitDirection(now);
+      double radius = Math.max(1.0, FairyConfig.COMBAT_DISTANCE.get());
+      Vec3 offset = fairy.position().subtract(target.position());
+      double horizontal = offset.horizontalDistance();
+      double angle = Math.atan2(offset.z, offset.x);
+      double turn = horizontal >= radius * 0.7 && horizontal <= radius * 1.8
+         ? Math.min(0.9, speed * flyingSpeed() / radius) : 0;
+      double y = target.getY() + 1.0 + Math.sin(now * 0.15) * ORBIT_BOB;
+      Vec3 preferred = ring(target, radius, angle + orbitDirection * turn, y);
+      if (flight.direct(preferred) && visibleFrom(preferred, target)) {
+         steer(preferred, speed);
+         return;
       }
-
-      if (this.fairy.horizontalCollision && now - this.lastFlipAt >= 5L) {
-         this.orbitDirection = -this.orbitDirection;
-         this.lastFlipAt = now;
-      }
-
-      double desired = Math.max(1.0, (Double)FairyConfig.COMBAT_DISTANCE.get());
-      double dx = this.fairy.getX() - target.getX();
-      double dz = this.fairy.getZ() - target.getZ();
-      double horizontal = Math.sqrt(dx * dx + dz * dz);
-      double currentAngle = horizontal < 0.001 ? this.fairy.getRandom().nextDouble() * Math.PI * 2.0 : Math.atan2(dz, dx);
-      double perTick = Math.min(2.5, speed * this.flyingSpeed());
-      double stepAngle = Math.min(0.9, perTick / Math.max(1.0, desired));
-      double aimAngle;
-      if (!(horizontal < desired * 0.7) && !(horizontal > desired * 1.8)) {
-         aimAngle = currentAngle + (double)this.orbitDirection * stepAngle;
-      } else {
-         aimAngle = currentAngle;
-      }
-
-      double y = target.getY() + 1.0 + Math.sin((double)now * 0.15) * 0.4;
-      double x = target.getX() + Math.cos(aimAngle) * desired;
-      double z = target.getZ() + Math.sin(aimAngle) * desired;
-      if (!this.canGoTo(x, y, z)) {
-         if (now - this.lastFlipAt >= 5L) {
-            this.orbitDirection = -this.orbitDirection;
-            this.lastFlipAt = now;
-         }
-
-         aimAngle = currentAngle + (double)this.orbitDirection * stepAngle;
-         x = target.getX() + Math.cos(aimAngle) * desired;
-         z = target.getZ() + Math.sin(aimAngle) * desired;
-         if (!this.canGoTo(x, y, z)) {
-            if (!this.canGoTo(x, y + 1.5, z)) {
-               this.stopMoving();
-               return;
-            }
-
-            y++;
+      if (turn > 0 && now - lastFlipAt >= COLLISION_FLIP_GUARD) {
+         Vec3 opposite = ring(target, radius, angle - orbitDirection * turn, y);
+         if (flight.direct(opposite) && visibleFrom(opposite, target)) {
+            flipOrbitDirection(now);
+            steer(opposite, speed);
+            return;
          }
       }
-
-      this.steerWithObstacleFallback(x, y, z, speed, target);
+      Vec3 alternative = findRingPoint(target, radius, angle + orbitDirection * turn, y, true);
+      if (alternative != null) steer(alternative, speed);
+      else if (fairy.distanceTo(target) > radius + 1) approach(target, speed);
+      else stopMoving();
    }
 
    private boolean flyAway(LivingEntity target, double speed) {
-      double desired = Math.max(1.0, (Double)FairyConfig.COMBAT_DISTANCE.get());
-      double dx = this.fairy.getX() - target.getX();
-      double dz = this.fairy.getZ() - target.getZ();
-      double horizontal = Math.sqrt(dx * dx + dz * dz);
-      if (horizontal >= desired) {
-         this.stopMoving();
+      double radius = Math.max(1.0, FairyConfig.COMBAT_DISTANCE.get());
+      Vec3 offset = fairy.position().subtract(target.position());
+      if (offset.horizontalDistance() >= radius - 0.05) {
+         stopMoving();
          return true;
-      } else {
-         if (horizontal < 0.001) {
-            dx = this.fairy.getRandom().nextDouble() * 2.0 - 1.0;
-            dz = this.fairy.getRandom().nextDouble() * 2.0 - 1.0;
-            horizontal = Math.sqrt(dx * dx + dz * dz);
-            if (horizontal < 0.001) {
-               this.stopMoving();
-               return true;
-            }
-         }
-
-         double x = target.getX() + dx / horizontal * desired;
-         double z = target.getZ() + dz / horizontal * desired;
-         double y = this.fairy.getY();
-         if (this.canGoTo(x, y, z)) {
-            this.steerWithObstacleFallback(x, y, z, speed, null);
-         } else if (this.canGoTo(x, y + 1.5, z)) {
-            this.steerWithObstacleFallback(x, y + 1.5, z, speed, null);
-         } else {
-            this.steerWithObstacleFallback(this.fairy.getX() + dx / horizontal * 2.0, y + 0.8, this.fairy.getZ() + dz / horizontal * 2.0, speed, null);
-         }
-
+      }
+      // 侧飞会改变朝外的径向角。先飞完已选的这一段，避免每刻重选而在角落反复折返。
+      if (retreatPoint != null && fairy.position().distanceToSqr(retreatPoint) > 0.01
+         && retreatPoint.subtract(target.position()).horizontalDistance() > offset.horizontalDistance()
+         && flight.direct(retreatPoint)) {
+         steer(retreatPoint, speed);
          return false;
       }
+      double angle = Math.atan2(offset.z, offset.x);
+      Vec3 escape = findRingPoint(target, radius, angle, fairy.getY(), false);
+      // 有限的后撤时间里，能立刻拉开距离的侧面空位优先于墙后的远点。
+      double nearer = offset.horizontalDistance() + 2;
+      if (nearer < radius && (escape == null || !flight.direct(escape))) {
+         Vec3 nearby = findRingPoint(target, nearer, angle, fairy.getY(), false);
+         if (nearby != null && flight.direct(nearby)) escape = nearby;
+      }
+      retreatPoint = escape;
+      if (escape == null) stopMoving();
+      else steer(escape, speed);
+      return escape == null;
    }
 
-   private void flyToward(LivingEntity target, double speed) {
-      if ((double)this.fairy.distanceTo(target) <= 3.0) {
-         this.stopMoving();
-      } else {
-         double dx = this.fairy.getX() - target.getX();
-         double dz = this.fairy.getZ() - target.getZ();
-         double horizontal = Math.sqrt(dx * dx + dz * dz);
-         double offsetScale = horizontal > 0.001 ? Math.min(1.5, horizontal * 0.5) / horizontal : 0.0;
-         double aimX = target.getX() + dx * offsetScale;
-         double aimZ = target.getZ() + dz * offsetScale;
-         double aimY = target.getY() + Math.min(1.5, (double)target.getBbHeight() * 0.5);
-         if (this.canGoTo(aimX, aimY, aimZ)) {
-            this.steerWithObstacleFallback(aimX, aimY, aimZ, speed, target);
-         } else if (this.canGoTo(aimX, aimY + 1.2, aimZ)) {
-            this.steerWithObstacleFallback(aimX, aimY + 1.2, aimZ, speed, target);
-         } else {
-            this.fairy.getNavigation().moveTo(target, 1.5);
+   private Vec3 ring(LivingEntity target, double radius, double angle, double y) {
+      return new Vec3(target.getX() + Math.cos(angle) * radius, y, target.getZ() + Math.sin(angle) * radius);
+   }
+
+   private boolean visibleFrom(Vec3 point, LivingEntity target) {
+      return fairy.level().clip(new ClipContext(point.add(0, fairy.getEyeHeight(), 0), target.getEyePosition(),
+         ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, fairy)).getType() == HitResult.Type.MISS;
+   }
+
+   private Vec3 findRingPoint(LivingEntity target, double radius, double angle, double y, boolean needSight) {
+      // 先在期望方向试上、下方，再向两侧换位。后撤时不跨过敌人。
+      Vec3 detour = null;
+      double[] heights = {y, target.getY(), y + 1.5, y - 1.5};
+      for (int side : RING_OFFSETS) {
+         double a = angle + side * orbitDirection * Math.PI / 4;
+         for (double height : heights) {
+            Vec3 point = ring(target, radius, a, height);
+            if (!flight.fits(point) || needSight && !visibleFrom(point, target)) continue;
+            if (flight.direct(point)) return point;
+            if (detour == null) detour = point;
          }
       }
+      return detour;
    }
 
-   private void steerWithObstacleFallback(double x, double y, double z, double speed, LivingEntity navFallbackTarget) {
-      double dx = x - this.fairy.getX();
-      double dy = y - this.fairy.getY();
-      double dz = z - this.fairy.getZ();
-      double distance = Math.sqrt(dx * dx + dy * dy + dz * dz);
-      if (distance < 0.001) {
-         this.stopMoving();
-      } else {
-         double perTick = Math.min(2.5, speed * this.flyingSpeed());
-         double probeStep = Math.min(Math.max(perTick, 0.6), distance);
-         double probeX = this.fairy.getX() + dx / distance * probeStep;
-         double probeY = this.fairy.getY() + dy / distance * probeStep;
-         double probeZ = this.fairy.getZ() + dz / distance * probeStep;
-         if (this.canGoTo(probeX, probeY, probeZ)) {
-            this.steerTo(x, y, z, speed);
-         } else if (this.canGoTo(probeX, probeY + 1.2, probeZ)) {
-            this.steerTo(x, y + 1.2, z, speed);
-         } else {
-            if (navFallbackTarget != null) {
-               if ((this.fairy.tickCount + this.fairy.getId()) % 6 == 0 || !this.fairy.getNavigation().isInProgress()) {
-                  this.fairy.getNavigation().moveTo(navFallbackTarget, 1.5);
-               }
-            } else {
-               this.stopMoving();
-            }
-         }
-      }
-   }
-
-   private void steerTo(double x, double y, double z, double speed) {
-      double dx = x - this.fairy.getX();
-      double dy = y - this.fairy.getY();
-      double dz = z - this.fairy.getZ();
-      double distance = Math.sqrt(dx * dx + dy * dy + dz * dz);
-      if (distance < 0.001) {
-         this.stopMoving();
-      } else {
-         this.idleMoveControl();
-         double perTick = Math.min(2.5, speed * this.flyingSpeed());
-         double step = Math.min(perTick, distance);
-         this.fairy.setDeltaMovement(dx / distance * step, dy / distance * step, dz / distance * step);
-      }
+   private void steer(Vec3 point, double speed) {
+      flight.move(flight.velocity(point, Math.min(2.5, speed * flyingSpeed())));
    }
 
    private void stopMoving() {
-      this.idleMoveControl();
-      this.fairy.setDeltaMovement(0.0, 0.0, 0.0);
-   }
-
-   private void idleMoveControl() {
-      if (this.fairy.getNavigation().isInProgress()) {
-         this.fairy.getNavigation().stop();
-      }
-
-      this.fairy.getMoveControl().setWantedPosition(this.fairy.getX(), this.fairy.getY(), this.fairy.getZ(), 0.0);
-      this.fairy.setSpeed(0.0F);
-      this.fairy.setZza(0.0F);
-      this.fairy.setYya(0.0F);
-      this.fairy.setXxa(0.0F);
+      flight.reset();
+      flight.move(Vec3.ZERO);
    }
 
    private double flyingSpeed() {
@@ -311,11 +273,6 @@ public class FairyOrbitGoal extends Goal {
          this.fairy.setYHeadRot(yaw);
          this.fairy.setYBodyRot(yaw);
       }
-   }
-
-   private boolean canGoTo(double x, double y, double z) {
-      AABB box = this.fairy.getBoundingBox().move(x - this.fairy.getX(), y - this.fairy.getY(), z - this.fairy.getZ());
-      return this.fairy.level().noCollision(this.fairy, box);
    }
 
    private void setHovering(boolean hovering) {
